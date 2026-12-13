@@ -1,0 +1,178 @@
+{
+  "log": {
+    "level": "warn",
+    "output": "logs/sing-box.log",
+    "timestamp": true
+  },
+  "dns": {
+    "servers": [
+      {
+        "tag": "local",
+        "type": "local"
+      },
+      {
+        "tag": "doh-direct",
+        "type": "https",
+        "server": "1.1.1.1",
+        "server_port": 443,
+        "path": "/dns-query"
+      }
+    ],
+    "rules": [
+      {
+        "domain_suffix": [
+          "opencode.ai",
+          "models.dev"
+        ],
+        "server": "doh-direct",
+        "strategy": "ipv6_only"
+      },
+      {
+        "domain_suffix": [
+          "opencode.dev",
+          "opencode.com"
+        ],
+        "server": "doh-direct",
+        "strategy": "ipv4_only"
+      }
+    ],
+    "final": "local",
+    "strategy": "ipv4_only"
+  },
+  "inbounds": [
+    {
+      "type": "mixed",
+      "tag": "mixed-in",
+      "listen": "127.0.0.1",
+      "listen_port": 10808
+    },
+    {
+      "type": "tun",
+      "tag": "tun-in",
+      "interface_name": "sb-ocwarp",
+      "address": [
+        "172.19.0.1/30",
+        "fdfe:dcba:9876::1/126"
+      ],
+      "mtu": 1500,
+      "auto_route": true,
+      "strict_route": false,
+      "stack": "mixed"
+    }
+  ],
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "warp",
+      "server": "127.0.0.1",
+      "server_port": 40000,
+      "version": "5"
+    },
+    {
+      "type": "direct",
+      "tag": "direct"
+    }
+  ],
+  "route": {
+    "find_process": true,
+    "auto_detect_interface": true,
+    "default_domain_resolver": {
+      "server": "local"
+    },
+    "rules": [
+      {
+        "action": "sniff"
+      },
+      {
+        "protocol": "dns",
+        "action": "hijack-dns"
+      },
+      {
+        "ip_cidr": [
+          "127.0.0.0/8",
+          "10.0.0.0/8",
+          "172.16.0.0/12",
+          "192.168.0.0/16",
+          "169.254.0.0/16",
+          "::1/128",
+          "fc00::/7",
+          "fe80::/10"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "process_name": [
+          "usque",
+          "python3",
+          "python",
+          "sing-box",
+          "xray"
+        ],
+        "action": "route",
+        "outbound": "direct"
+      },
+      {
+        "inbound": [
+          "mixed-in"
+        ],
+        "domain_suffix": [
+          "opencode.ai",
+          "models.dev",
+          "cloudflare.com"
+        ],
+        "action": "resolve",
+        "server": "doh-direct",
+        "strategy": "ipv6_only"
+      },
+      {
+        "inbound": [
+          "mixed-in"
+        ],
+        "action": "route",
+        "outbound": "warp"
+      },
+      {
+        "inbound": [
+          "tun-in"
+        ],
+        "process_name": [
+          "ai.opencode",
+          "opencode-cli",
+          "opencode",
+          "opencode-desktop-linux-x86_64.AppImage"
+        ],
+        "network": [
+          "udp"
+        ],
+        "port": [
+          443
+        ],
+        "action": "reject"
+      },
+      {
+        "inbound": [
+          "tun-in"
+        ],
+        "process_name": [
+          "ai.opencode",
+          "opencode-cli",
+          "opencode",
+          "opencode-desktop-linux-x86_64.AppImage"
+        ],
+        "network": [
+          "tcp"
+        ],
+        "action": "route",
+        "outbound": "warp"
+      }
+    ],
+    "final": "direct"
+  },
+  "experimental": {
+    "clash_api": {
+      "external_controller": "127.0.0.1:9091",
+      "default_mode": "rule"
+    }
+  }
+}

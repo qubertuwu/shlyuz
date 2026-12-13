@@ -1,0 +1,48 @@
+# Maintainer: qubertuwu <qubertuwu@users.noreply.github.com>
+pkgname=shlyuz
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Инженерный пульт управления Cloudflare WARP и Throne VLESS для OpenCode"
+arch=('x86_64')
+url="https://github.com/qubertuwu/shlyuz"
+license=('MIT')
+depends=('python' 'python-gobject' 'webkit2gtk-4.1' 'gtk3' 'curl')
+optdepends=(
+  'polkit: TUN-изоляция (sb-ocwarp) через pkexec'
+  'throne: чтение VLESS/Reality подписок из throne.db'
+)
+source=()
+sha256sums=()
+
+package() {
+  local src="${SHLYUZ_SRC_DIR:-$startdir/../..}"
+  install -dm755 "$pkgdir/usr/lib/shlyuz" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" "$pkgdir/usr/share/icons/hicolor/scalable/apps" "$pkgdir/usr/share/licenses/$pkgname"
+
+  cp -a "$src/app" "$pkgdir/usr/lib/shlyuz/"
+  rm -rf "$pkgdir/usr/lib/shlyuz/app/ui/node_modules" "$pkgdir/usr/lib/shlyuz/app/ui/src"
+  cp -a "$src/warp" "$pkgdir/usr/lib/shlyuz/"
+  rm -rf "$pkgdir/usr/lib/shlyuz/warp/logs/"*.log "$pkgdir/usr/lib/shlyuz/warp/configs/rot-"*.json "$pkgdir/usr/lib/shlyuz/warp/configs/usque-config.json" "$pkgdir/usr/lib/shlyuz/warp/configs/sing-box-active.json" "$pkgdir/usr/lib/shlyuz/warp/bin/"*
+  cp -a "$src/scripts" "$pkgdir/usr/lib/shlyuz/"
+  install -Dm755 "$src/shlyuz.sh" "$pkgdir/usr/lib/shlyuz/shlyuz.sh"
+  install -Dm755 "$src/opencode-warp.sh" "$pkgdir/usr/lib/shlyuz/opencode-warp.sh"
+  install -Dm755 "$src/stop-warp.sh" "$pkgdir/usr/lib/shlyuz/stop-warp.sh"
+
+  ln -sf /usr/lib/shlyuz/shlyuz.sh "$pkgdir/usr/bin/shlyuz"
+  ln -sf /usr/lib/shlyuz/opencode-warp.sh "$pkgdir/usr/bin/opencode-warp"
+  ln -sf /usr/lib/shlyuz/stop-warp.sh "$pkgdir/usr/bin/stop-opencode-warp"
+
+  install -Dm644 "$src/app/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/shlyuz.svg"
+  install -Dm644 "$src/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  cat > "$pkgdir/usr/share/applications/shlyuz.desktop" <<'EOF'
+[Desktop Entry]
+Name=Шлюз (Shlyuz)
+GenericName=OpenCode WARP & VLESS Tunnel
+Comment=Инженерный пульт управления WARP и Throne VLESS для OpenCode
+Exec=/usr/bin/shlyuz
+Icon=shlyuz
+Terminal=false
+Type=Application
+Categories=Network;Utility;Development;
+EOF
+}

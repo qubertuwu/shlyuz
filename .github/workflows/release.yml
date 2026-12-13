@@ -1,0 +1,102 @@
+name: Release Packages (Linux All Distros + Windows EXE)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cd app/ui && npm ci && npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: app/ui/dist
+
+  build-linux:
+    needs: build-ui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: app/ui/dist
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm binutils zip
+      - name: Build universal tarball & .deb
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION:-1.0.0}"
+          chmod +x packaging/deb/build-deb.sh packaging/build-all.sh
+          mkdir -p dist-packages
+          bash packaging/deb/build-deb.sh "$VERSION" "$PWD/dist-packages"
+          TMP="$(mktemp -d)"
+          mkdir -p "$TMP/shlyuz-$VERSION"
+          cp -a app warp scripts shlyuz.sh opencode-warp.sh stop-warp.sh install.sh LICENSE README.md "$TMP/shlyuz-$VERSION/"
+          rm -rf "$TMP/shlyuz-$VERSION/app/ui/node_modules" "$TMP/shlyuz-$VERSION/app/ui/src"
+          tar -czf "dist-packages/shlyuz-${VERSION}-linux-x86_64.tar.gz" -C "$TMP" "shlyuz-$VERSION"
+      - name: Build Fedora/RHEL/openSUSE .rpm
+        run: |
+          mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cp -a app warp scripts shlyuz.sh opencode-warp.sh stop-warp.sh ~/rpmbuild/SOURCES/
+          cp packaging/rpm/shlyuz.spec ~/rpmbuild/SPECS/
+          rpmbuild -bb ~/rpmbuild/SPECS/shlyuz.spec
+          cp ~/rpmbuild/RPMS/*/*.rpm dist-packages/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist-packages/*
+
+  build-windows:
+    needs: build-ui
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: app/ui/dist
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyInstaller & pywebview
+        run: pip install pyinstaller pywebview
+      - name: Build standalone shlyuz-windows-x64.exe
+        run: |
+          pyinstaller --noconfirm --onefile --windowed `
+            --name shlyuz-windows-x64 `
+            --add-data "app/ui/dist;app/ui/dist" `
+            --add-data "app/icon.svg;app" `
+            --add-data "warp/scripts;warp/scripts" `
+            --add-data "warp/configs/hops.txt;warp/configs" `
+            --add-data "warp/sing-box.json;warp" `
+            app/window.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/shlyuz-windows-x64.exe
+
+  publish-release:
+    needs: [build-linux, build-windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

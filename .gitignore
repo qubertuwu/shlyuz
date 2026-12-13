@@ -1,0 +1,29 @@
+# Compiled & downloaded tunnel binaries (fetched via scripts/fetch-binaries.sh or GitHub Releases)
+warp/bin/sing-box
+warp/bin/sing-box.exe
+warp/bin/usque
+warp/bin/usque.exe
+
+# Runtime logs, PIDs, and personal WARP keys / active configs
+warp/logs/*.log
+warp/logs/pids.json
+warp/configs/rot-*.json
+warp/configs/usque-config.json
+warp/configs/sing-box-active.json
+warp/configs/hops.test.txt
+warp/configs/shlyuz-settings.json
+
+# Python bytecode
+**/__pycache__/
+*.py[cod]
+
+# Node / Vite build caches
+app/ui/node_modules/
+
+# Local package output
+dist-packages/
+*.pkg.tar.zst
+*.deb
+*.rpm
+*.exe
+app/ui/tsconfig.tsbuildinfo

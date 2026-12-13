@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Geist";
+  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist";
+  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+.shlyuz-shell {
+  --bg: #0E0F11;
+  --surface: #15171A;
+  --raised: #1C1F23;
+  --line: #262A2F;
+  --text: #E6E8EA;
+  --muted: #8A9099;
+  --faint: #5A6068;
+  --accent: #E0A458;
+  --ok: #6DBE8C;
+  --err: #E06C5F;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  min-height: 100svh;
+}
+
+.font-mono-tech {
+  font-family: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.glass-island {
+  background: rgba(21, 23, 26, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 20px 40px -20px rgba(5, 6, 8, 0.6);
+}
+
+.panel-surface {
+  background-color: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.03),
+    0 20px 40px -24px rgba(5, 6, 8, 0.55);
+}
+
+.btn-tactile {
+  border-radius: 10px;
+  transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), opacity 150ms var(--ease-out);
+}
+.btn-tactile:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.btn-tactile:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.keycap {
+  border: 1px solid var(--line);
+  background: rgba(14, 15, 17, 0.55);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.btn-accent .keycap {
+  border-color: rgba(14, 15, 17, 0.24);
+  background: rgba(14, 15, 17, 0.14);
+  color: #0E0F11;
+}
+
+.desk-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+}
+@media (max-width: 899px) {
+  .desk-grid {
+    grid-template-columns: 1fr;
+  }
+  .desk-right {
+    border-left: none !important;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@keyframes flapTick {
+  0% {
+    opacity: 0.35;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.flap-char {
+  display: inline-block;
+  will-change: transform, opacity;
+}
+.flap-char.is-flipping {
+  animation: flapTick 180ms var(--ease-out) both;
+}
+
+@keyframes shimmerMove {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+.skeleton-box {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--raised);
+  border-radius: 6px;
+}
+.skeleton-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(230, 232, 234, 0.06), transparent);
+  animation: shimmerMove 1.1s linear infinite;
+}
+
+@keyframes quietPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.86);
+  }
+}
+.dot-connected {
+  animation: quietPulse 2.6s ease-in-out infinite;
+}
+
+.noise-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  opacity: 0.03;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .flap-char.is-flipping,
+  .dot-connected,
+  .skeleton-box::after {
+    animation: none !important;
+  }
+  .btn-tactile {
+    transition-duration: 80ms !important;
+  }
+}

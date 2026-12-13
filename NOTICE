@@ -1,0 +1,39 @@
+NOTICE & THIRD-PARTY COPYRIGHTS
+================================
+
+Шлюз (Shlyuz)
+Copyright (c) 2026 qubertuwu
+Licensed under the MIT License (see LICENSE).
+
+This project orchestrates and integrates with the following independent open-source
+projects and fonts. All rights, copyrights, and trademarks belong to their respective owners:
+
+1. sing-box
+   - Copyright (c) SagerNet / nekohasekai
+   - License: GNU General Public License v3.0 (GPL-3.0) with additional permissions
+   - Repository: https://github.com/SagerNet/sing-box
+   - Note: Distributed as a standalone external binary fetched via scripts/fetch-binaries.sh
+     or GitHub Releases; never statically linked into Shlyuz source code.
+
+2. usque
+   - Copyright (c) Diniboy1123
+   - License: MIT License
+   - Repository: https://github.com/Diniboy1123/usque
+
+3. Geist & Geist Mono Fonts
+   - Copyright (c) Vercel Inc.
+   - License: SIL Open Font License 1.1 (OFL-1.1)
+   - Repository: https://github.com/vercel/geist-font
+
+4. React, Vite, Tailwind CSS, Motion, Phosphor Icons
+   - Respective MIT licenses (see app/ui/package.json).
+
+TRADEMARK DISCLAIMER
+--------------------
+"Cloudflare" and "Cloudflare WARP" are registered trademarks of Cloudflare, Inc.
+"OpenCode" is a trademark of its respective authors.
+"Throne" is an independent proxy client; Shlyuz reads its SQLite database strictly
+in read-only mode without modifying user profiles.
+
+Shlyuz is an independent open-source utility and is not affiliated with, endorsed by,
+or sponsored by Cloudflare, Inc., OpenCode, or the Throne project.
