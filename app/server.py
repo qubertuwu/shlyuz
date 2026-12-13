@@ -497,6 +497,8 @@ class ShluzController:
         self._subscribers: list[queue.Queue[str | None]] = []
         self._recent_events: list[dict[str, str]] = []
         self._stop_telemetry = threading.Event()
+        self._cancel_event = threading.Event()
+        self._task_gen = 0
         self._traffic_resp: Any = None
 
         self._orig_log = core.log
@@ -835,7 +837,9 @@ class ShluzController:
                     check_quota=True,
                     excluded_countries=self.settings.get("excluded_countries"),
                 )
+                self.rotator.cancel_event = self._cancel_event
             else:
+                self.rotator.cancel_event = self._cancel_event
                 self.rotator.set_excluded_countries(self.settings.get("excluded_countries"))
             return self.rotator
 
@@ -874,7 +878,7 @@ class ShluzController:
             active_tag = self.active_tag or ((self.exit_info or {}).get("via", "") if self.active_mode == "vless" else "")
             return {
                 "app_name": "Shluz",
-                "version": "2.1.0",
+                "version": "2.1.2",
                 "demo": self.demo,
                 "native_window": self.native_window,
                 "mode": self.mode,
@@ -1676,6 +1680,9 @@ class ShluzController:
         with self._lock:
             if self.busy:
                 return False
+            self._task_gen += 1
+            my_gen = self._task_gen
+            self._cancel_event.clear()
             self.busy = True
             self.error_message = ""
         self._broadcast("state", self.get_state())
@@ -1683,16 +1690,23 @@ class ShluzController:
         def _worker() -> None:
             with self._op_lock:
                 try:
+                    if self._cancel_event.is_set():
+                        return
                     fn()
                 except Exception as exc:
+                    if self._cancel_event.is_set():
+                        return
                     with self._lock:
+                        if self._task_gen != my_gen:
+                            return
                         self.status = "error"
                         self.error_message = str(exc)
                     self._append_event({"ts": time.strftime("%H:%M:%S"), "tag": "[error]", "text": str(exc), "tone": "err"})
                     self.notify("Shluz — Ошибка", str(exc)[:120])
                 finally:
                     with self._lock:
-                        self.busy = False
+                        if self._task_gen == my_gen:
+                            self.busy = False
                     self._broadcast("state", self.get_state())
 
         threading.Thread(target=_worker, daemon=True).start()
@@ -1914,6 +1928,8 @@ class ShluzController:
 
             with self._lock:
                 self.active_mode = rot.active_mode
+            if self._cancel_event.is_set():
+                return
             if info:
                 rot.current_exit = info
                 if rot.active_mode == "vless" and not human_label and info.via:
@@ -1925,9 +1941,11 @@ class ShluzController:
                         human_label = sanitize_node_name(str(match.get("name") or info.via))
                 self._set_exit_from_core(info, label=human_label)
                 q_kind, q_detail = getattr(rot, "last_quota", ("ok", "200 OK"))
-                if q_kind == "unknown":
+                if q_kind in ("unknown", "cancelled"):
                     q_kind, q_detail = "ok", "200 OK"
                 with self._lock:
+                    if self._cancel_event.is_set():
+                        return
                     self.active_tag = info.via if rot.active_mode == "vless" else ""
                     self.status = "connected"
                     self.started_at = self.started_at or time.time()
@@ -1948,6 +1966,8 @@ class ShluzController:
                     core.stop_opencode_app(rot.cli_bin)
                     core.start_opencode_app(rot.app_bin, use_tun=rot.use_tun)
             else:
+                if self._cancel_event.is_set():
+                    return
                 with self._lock:
                     self.status = "error"
                     self.error_message = "Не удалось подобрать рабочий выход с доступной квотой"
@@ -2115,22 +2135,27 @@ class ShluzController:
 
     def action_stop(self) -> None:
         with self._lock:
+            was_connecting = self.status in ("connecting", "rotating") or self.busy
+            self._task_gen += 1
+            self._cancel_event.set()
             self.status = "idle"
-            rot = self.rotator
-        if rot:
-            rot.pm.stop_all()
-        self._close_traffic_stream()
-        with self._lock:
-            self.status = "idle"
+            self.busy = False
+            self.error_message = ""
             self.started_at = None
             self.exit_info = None
             self.active_tag = ""
             self.latency_ms = None
+            rot = self.rotator
             if self.mode == "auto":
                 self.active_mode = "warp"
                 if rot:
                     rot.active_mode = "warp"
-        self._append_event({"ts": time.strftime("%H:%M:%S"), "tag": "[fin]", "text": "Туннель остановлен", "tone": "muted"})
+        self._broadcast("state", self.get_state())
+        if rot:
+            rot.cancel()
+        self._close_traffic_stream()
+        msg = "Подключение отменено" if was_connecting else "Туннель остановлен"
+        self._append_event({"ts": time.strftime("%H:%M:%S"), "tag": "[fin]", "text": msg, "tone": "muted"})
         self._broadcast("state", self.get_state())
 
     def shutdown(self) -> None:

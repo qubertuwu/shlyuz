@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Star,
   WarningCircle,
+  X,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -23,6 +24,7 @@ interface OverviewViewProps {
   uptimeSec: number;
   pkexecHint: string;
   onTogglePower: () => void;
+  onCancel: () => void;
   onRotate: () => void;
   onSelectNode: (tag: string) => void;
   onConnectFastest: () => void;
@@ -50,6 +52,7 @@ export function OverviewView({
   uptimeSec,
   pkexecHint,
   onTogglePower,
+  onCancel,
   onRotate,
   onSelectNode,
   onConnectFastest,
@@ -126,18 +129,29 @@ export function OverviewView({
       {/* Hero VPN Connection Card */}
       <section className="card-mono p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex items-center gap-5 min-w-0">
-          {/* Large Tactile Metallic Power Orb */}
+          {/* Large Tactile Metallic Power Orb (clickable during connect to cancel) */}
           <button
             type="button"
-            disabled={state.busy}
             onClick={onTogglePower}
-            title={isIdle || isErr ? "Подключить Shluz (R)" : "Отключить туннель (Q)"}
-            aria-label={isIdle || isErr ? "Подключить Shluz" : "Отключить туннель"}
-            className={`power-orb relative w-[86px] h-[86px] rounded-full shrink-0 flex items-center justify-center cursor-pointer disabled:opacity-70 ${
+            title={
+              isRot || state.busy
+                ? "Отменить подключение (Q)"
+                : isIdle || isErr
+                  ? "Подключить Shluz (R)"
+                  : "Отключить туннель (Q)"
+            }
+            aria-label={
+              isRot || state.busy
+                ? "Отменить подключение"
+                : isIdle || isErr
+                  ? "Подключить Shluz"
+                  : "Отключить туннель"
+            }
+            className={`power-orb relative w-[86px] h-[86px] rounded-full shrink-0 flex items-center justify-center cursor-pointer ${
               isConn ? "is-connected" : ""
-            }`}
+            } ${isRot || state.busy ? "is-connecting" : ""}`}
           >
-            {isRot && (
+            {(isRot || state.busy) && (
               <svg
                 className="orb-spinner absolute inset-0 w-full h-full"
                 viewBox="0 0 86 86"
@@ -212,19 +226,37 @@ export function OverviewView({
 
         {/* Action Cluster */}
         <div className="flex flex-wrap lg:flex-col items-stretch gap-2 shrink-0">
-          <button
-            type="button"
-            disabled={state.busy}
-            onClick={onRotate}
-            className="btn-tactile btn-primary px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-4 cursor-pointer disabled:opacity-60"
-            style={{ backgroundColor: "var(--text)", color: "#0A0A0C" }}
-          >
-            <span className="flex items-center gap-2">
-              <ArrowsClockwise size={15} weight="bold" />
-              <span>{isIdle || isErr ? "Подключить" : "Сменить IP"}</span>
-            </span>
-            <kbd className="keycap font-mono-tech">R</kbd>
-          </button>
+          {isRot || state.busy ? (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="btn-tactile px-4 py-2.5 text-xs font-semibold border flex items-center justify-between gap-4 cursor-pointer hover:bg-[#2A181B]"
+              style={{
+                backgroundColor: "rgba(248, 113, 113, 0.12)",
+                borderColor: "rgba(248, 113, 113, 0.45)",
+                color: "var(--err)",
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <X size={15} weight="bold" />
+                <span>Отменить</span>
+              </span>
+              <kbd className="keycap font-mono-tech" style={{ color: "var(--err)", borderColor: "rgba(248, 113, 113, 0.35)" }}>Q</kbd>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onRotate}
+              className="btn-tactile btn-primary px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-4 cursor-pointer"
+              style={{ backgroundColor: "var(--text)", color: "#0A0A0C" }}
+            >
+              <span className="flex items-center gap-2">
+                <ArrowsClockwise size={15} weight="bold" />
+                <span>{isIdle || isErr ? "Подключить" : "Сменить IP"}</span>
+              </span>
+              <kbd className="keycap font-mono-tech">R</kbd>
+            </button>
+          )}
 
           <div className="flex items-center gap-2">
             <button

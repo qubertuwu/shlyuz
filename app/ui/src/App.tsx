@@ -93,7 +93,12 @@ export function App() {
     api.stop().catch(() => {});
   }, []);
   const handleTogglePower = useCallback(() => {
-    if (!state || state.status === "idle" || state.status === "error") handleRotate();
+    if (!state) return;
+    if (state.status === "connecting" || state.status === "rotating" || state.busy) {
+      handleStop();
+      return;
+    }
+    if (state.status === "idle" || state.status === "error") handleRotate();
     else handleStop();
   }, [state, handleRotate, handleStop]);
 
@@ -382,6 +387,7 @@ export function App() {
                       uptimeSec={uptimeTick}
                       pkexecHint={pkexecHint}
                       onTogglePower={handleTogglePower}
+                      onCancel={handleStop}
                       onRotate={handleRotate}
                       onSelectNode={handleSelectNode}
                       onConnectFastest={() => handleConnectFastest()}

@@ -123,6 +123,13 @@ select:focus-visible {
     0 0 0 4px rgba(244, 244, 246, 0.05),
     0 16px 36px -10px rgba(0, 0, 0, 0.9);
 }
+.power-orb.is-connecting:hover {
+  border-color: rgba(248, 113, 113, 0.65);
+  box-shadow:
+    inset 0 1px 1px rgba(248, 113, 113, 0.18),
+    0 0 0 4px rgba(248, 113, 113, 0.09),
+    0 16px 36px -10px rgba(0, 0, 0, 0.9);
+}
 
 @keyframes orbSpin {
   from { transform: rotate(0deg); }

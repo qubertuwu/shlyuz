@@ -25,6 +25,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -824,10 +825,35 @@ def start_opencode_app(app_bin: Path | None, *, use_tun: bool) -> subprocess.Pop
     return proc
 
 
-def test_quota(cli_bin: Path | None, *, use_tun: bool) -> tuple[str, str]:
-    """Return (kind, detail) where kind in {'ok', 'capacity', 'quota', 'abuse', 'error'}."""
+def _terminate_popen(proc: subprocess.Popen[Any]) -> None:
+    if proc.poll() is not None:
+        return
     try:
-        res = subprocess.run(
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=1.5)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+            proc.wait(timeout=1.0)
+        except OSError:
+            pass
+
+
+def test_quota(
+    cli_bin: Path | None,
+    *,
+    use_tun: bool,
+    cancel_event: threading.Event | None = None,
+    timeout_sec: float = 28.0,
+) -> tuple[str, str]:
+    """Return (kind, detail) where kind in {'ok', 'capacity', 'quota', 'abuse', 'cancelled', 'error'}."""
+    if cancel_event is not None and cancel_event.is_set():
+        return "cancelled", "cancelled"
+    try:
+        curl_proc = subprocess.Popen(
             [
                 "curl",
                 "-s",
@@ -836,18 +862,31 @@ def test_quota(cli_bin: Path | None, *, use_tun: bool) -> tuple[str, str]:
                 "-w",
                 "%{http_code}",
                 "--max-time",
-                "8",
+                "5",
                 "-x",
                 PROXY_URL,
                 "https://opencode.ai/zen/v1/models",
             ],
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=10,
         )
-        zen_code = (res.stdout or "").strip()
+        c_deadline = time.monotonic() + 7.0
+        while curl_proc.poll() is None:
+            if cancel_event is not None and cancel_event.is_set():
+                _terminate_popen(curl_proc)
+                return "cancelled", "cancelled"
+            if time.monotonic() >= c_deadline:
+                _terminate_popen(curl_proc)
+                break
+            time.sleep(0.1)
+        c_out, _ = curl_proc.communicate(timeout=1.0) if curl_proc.poll() is not None else ("", "")
+        zen_code = (c_out or "").strip()
     except Exception:
         zen_code = "000"
+    if cancel_event is not None and cancel_event.is_set():
+        return "cancelled", "cancelled"
     if zen_code != "200":
         return "error", f"opencode.ai unreachable (HTTP {zen_code})"
 
@@ -863,21 +902,34 @@ def test_quota(cli_bin: Path | None, *, use_tun: bool) -> tuple[str, str]:
         cmd = ["sudo", "-u", real_user, "-E"] + cmd
 
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             cmd,
             cwd=str(probe_dir),
             env=env,
             stdin=subprocess.DEVNULL,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            timeout=65,
         )
-    except subprocess.TimeoutExpired:
-        return "error", "probe timed out after 65s"
     except Exception as exc:
         return "error", f"probe exec error: {exc}"
 
-    text = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+    deadline = time.monotonic() + max(5.0, float(timeout_sec))
+    while proc.poll() is None:
+        if cancel_event is not None and cancel_event.is_set():
+            _terminate_popen(proc)
+            return "cancelled", "cancelled"
+        if time.monotonic() >= deadline:
+            _terminate_popen(proc)
+            return "error", f"probe timed out after {int(timeout_sec)}s"
+        time.sleep(0.15)
+
+    try:
+        out_s, err_s = proc.communicate(timeout=1.5)
+    except Exception:
+        out_s, err_s = "", ""
+
+    text = f"{out_s or ''}\n{err_s or ''}"
     if ABUSE_RE.search(text):
         return "abuse", "IP flagged by gateway"
     if LIMIT_RE.search(text):
@@ -920,6 +972,24 @@ class Rotator:
         self.vless_idx = -1
         self.current_exit: ExitInfo | None = None
         self.last_quota: tuple[str, str] = ("unknown", "")
+        self.cancel_event = threading.Event()
+        self._aux_lock = threading.Lock()
+        self._aux_procs: set[subprocess.Popen[Any]] = set()
+
+    def reset_cancel(self) -> None:
+        self.cancel_event.clear()
+
+    def is_cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+        with self._aux_lock:
+            procs = list(self._aux_procs)
+            self._aux_procs.clear()
+        for p in procs:
+            _terminate_popen(p)
+        self.pm.stop_all()
 
     def set_excluded_countries(self, countries: Iterable[str] | None) -> None:
         if countries is None:
@@ -956,6 +1026,8 @@ class Rotator:
         return hops
 
     def refresh_hops(self) -> bool:
+        if self.is_cancelled():
+            return False
         script = SCRIPTS_DIR / "refresh_hops.py"
         if not script.is_file():
             log("[warn] refresh_hops.py not found.", "yellow")
@@ -965,19 +1037,35 @@ class Rotator:
         log("[hops] Fetching and testing fresh foreign WARP hops (~15-35s)...", "cyan")
         env = os.environ.copy()
         env["SHLUZ_DATA_DIR"] = str(paths.build_paths()["DATA_DIR"])
-        res = subprocess.run(
+        proc = subprocess.Popen(
             [sys.executable, str(script), "--out", str(hops_file), "--target", "30", "--exclude", excl],
-            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             env=env,
         )
+        with self._aux_lock:
+            self._aux_procs.add(proc)
+        try:
+            while proc.poll() is None:
+                if self.is_cancelled():
+                    _terminate_popen(proc)
+                    return False
+                time.sleep(0.15)
+            out_s, err_s = proc.communicate(timeout=2.0)
+        finally:
+            with self._aux_lock:
+                self._aux_procs.discard(proc)
+        if self.is_cancelled():
+            return False
         paths._chown_to_real_user(hops_file)
         self.last_hop_refresh = time.monotonic()
-        for line in (res.stdout + "\n" + res.stderr).splitlines():
+        for line in ((out_s or "") + "\n" + (err_s or "")).splitlines():
             s = line.strip()
             if s:
-                log(f"[hops] {s}", "green" if res.returncode == 0 else "yellow")
-        if res.returncode == 0:
+                log(f"[hops] {s}", "green" if proc.returncode == 0 else "yellow")
+        if proc.returncode == 0:
             self.load_relay_hops()
             return True
         log("[warn] Could not refresh foreign hops; keeping existing list.", "yellow")
@@ -1310,7 +1398,11 @@ class Rotator:
             return True
 
         log(f"[vless] Sweeping {len(self.vless_entries)} nodes in parallel for live opencode.ai reachability...", "cyan")
-        swept = self._sweep_live_vless(self.vless_entries, timeout_ms=4000)
+        if self.is_cancelled():
+            return False
+        swept = self._sweep_live_vless(self.vless_entries, timeout_ms=3000)
+        if self.is_cancelled():
+            return False
         self.vless_entries = swept
         live_cnt = sum(1 for e in swept if e.get("live"))
         if live_cnt:
@@ -1327,13 +1419,17 @@ class Rotator:
 
     # ---- Rotation
 
-    def wait_warp_tunnel(self, seconds: float = 14.0, via: str = "") -> ExitInfo | None:
+    def wait_warp_tunnel(self, seconds: float = 6.5, via: str = "") -> ExitInfo | None:
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
-            info = get_exit_info(require_warp=True, via=via, timeout=6)
+            if self.is_cancelled():
+                return None
+            info = get_exit_info(require_warp=True, via=via, timeout=4)
+            if self.is_cancelled():
+                return None
             if info:
                 return info
-            time.sleep(0.7)
+            time.sleep(0.45)
         return None
 
     def rotate_warp(self, old_block: str = "", max_tries: int | None = None, check_quota: bool | None = None) -> ExitInfo | None:
@@ -1346,15 +1442,25 @@ class Rotator:
         excluded_skips = 0
         hops_tried = 0
         foreign_count = sum(1 for h in self.relay_hops if h != "direct")
+        auto_has_vless = self.requested_mode == "auto" and self.has_proxy_nodes()
+        if auto_has_vless:
+            tries = min(tries, 3)
 
         for attempt in range(1, tries + 1):
+            if self.is_cancelled():
+                return None
             if same_count >= 3 or quota_fails >= 4:
                 if self.register_warp_account():
                     same_count = 0
                     quota_fails = 0
 
+            if auto_has_vless and timeout_streak >= 2:
+                log("[auto] WARP hops timed out; switching quickly to proxy pool...", "yellow")
+                return None
+
             if (
-                (timeout_streak >= 5 or (foreign_count > 0 and hops_tried >= foreign_count))
+                not auto_has_vless
+                and (timeout_streak >= 5 or (foreign_count > 0 and hops_tried >= foreign_count))
                 and (time.monotonic() - self.last_hop_refresh >= 600 or self.last_hop_refresh == 0)
             ):
                 log("[rot] Foreign hops exhausted/timed out; fetching fresh hops...", "yellow")
@@ -1363,9 +1469,9 @@ class Rotator:
                     hops_tried = 0
                     excluded_skips = 0
                     foreign_count = sum(1 for h in self.relay_hops if h != "direct")
-                elif self.requested_mode == "auto" and self.has_proxy_nodes():
-                    log("[auto] WARP hops unreachable; switching immediately to proxy pool...", "yellow")
-                    return None
+
+            if self.is_cancelled():
+                return None
 
             if self.relay_hops:
                 self.relay_idx = (self.relay_idx + 1) % len(self.relay_hops)
@@ -1384,8 +1490,10 @@ class Rotator:
             else:
                 hop = "direct"
 
+            if self.is_cancelled():
+                return None
             self.pm.stop("usque")
-            time.sleep(0.4)
+            time.sleep(0.25)
             try:
                 if not self.start_usque():
                     timeout_streak += 1
@@ -1395,7 +1503,9 @@ class Rotator:
                 timeout_streak += 1
                 continue
 
-            info = self.wait_warp_tunnel(seconds=14.0, via=hop)
+            info = self.wait_warp_tunnel(seconds=6.5 if auto_has_vless else 10.0, via=hop)
+            if self.is_cancelled():
+                return None
             if not info:
                 log(f"[warp {attempt}/{tries}] Tunnel connect timed out, trying next hop...", "yellow")
                 timeout_streak += 1
@@ -1421,7 +1531,9 @@ class Rotator:
                 return info
 
             log(f"[probe {attempt}/{tries}] Checking OpenCode quota on {info.format()}...", "cyan")
-            kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+            kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun, cancel_event=self.cancel_event)
+            if kind == "cancelled" or self.is_cancelled():
+                return None
             self.last_quota = (kind, detail)
             log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
             if kind in ("ok", "capacity"):
@@ -1431,48 +1543,104 @@ class Rotator:
         return None
 
     def rotate_vless(self, old_block: str = "", max_tries: int | None = None, check_quota: bool | None = None) -> ExitInfo | None:
+        if self.is_cancelled():
+            return None
         tries = max_tries if max_tries is not None else self.max_tries
         do_quota = self.check_quota if check_quota is None else check_quota
         if not self.vless_entries:
             if not self.boot_vless():
                 return None
 
-        tried = {old_block} if old_block else set()
-        for attempt in range(1, tries + 1):
-            self.vless_idx = (self.vless_idx + 1) % len(self.vless_entries)
+        tried_blocks = {old_block} if old_block else set()
+        tried_tags: set[str] = set()
+        swept_once = False
+        attempt = 0
+
+        while attempt < tries:
+            if self.is_cancelled():
+                return None
+            live_indices = [
+                i for i, e in enumerate(self.vless_entries)
+                if e.get("live") and e["outbound"]["tag"] not in tried_tags
+            ]
+            if not live_indices:
+                # If we had a live pool that got exhausted, run one fast re-sweep instead of crawling 100+ dead nodes
+                any_live_at_all = any(e.get("live") for e in self.vless_entries)
+                if not swept_once and "sing-box" in self.pm.procs:
+                    swept_once = True
+                    log("[vless] Re-sweeping pool for fresh live nodes...", "cyan")
+                    self.vless_entries = self._sweep_live_vless(self.vless_entries, timeout_ms=3000)
+                    if self.is_cancelled():
+                        return None
+                    live_indices = [
+                        i for i, e in enumerate(self.vless_entries)
+                        if e.get("live") and e["outbound"]["tag"] not in tried_tags
+                    ]
+                    if not live_indices:
+                        # Allow cycling back to still-live nodes even if visited earlier
+                        live_indices = [i for i, e in enumerate(self.vless_entries) if e.get("live")]
+                        tried_tags.clear()
+                        tried_blocks.clear()
+                elif any_live_at_all:
+                    # Only live nodes exist and we already tried them; stop cleanly
+                    break
+                else:
+                    # No live nodes known from sweep: try up to 5 untried sequentially
+                    live_indices = [
+                        i for i, e in enumerate(self.vless_entries)
+                        if e["outbound"]["tag"] not in tried_tags
+                    ][:5]
+
+            if not live_indices:
+                break
+
+            # Advance round-robin from current vless_idx within live_indices
+            next_idx = next((i for i in live_indices if i > self.vless_idx), live_indices[0])
+            self.vless_idx = next_idx
             entry = self.vless_entries[self.vless_idx]
             tag = entry["outbound"]["tag"]
+            tried_tags.add(tag)
+            attempt += 1
+
+            total_plan = min(tries, max(attempt, len(tried_tags) + len(live_indices) - 1))
             label = f"{tag} ({entry['name'][:36]})"
-            log(f"[vless {attempt}/{tries}] Switching to {label}...", "cyan")
+            log(f"[vless {attempt}/{total_plan}] Switching to {label}...", "cyan")
 
             code, body = core_api_request("PUT", "/proxies/proxy", {"name": tag}, timeout=3.0)
             if code not in (200, 204):
-                log(f"[vless {attempt}/{tries}] Core API select failed ({code}): {body[:80]}", "yellow")
+                log(f"[vless {attempt}/{total_plan}] Core API select failed ({code}): {body[:80]}", "yellow")
                 continue
             drop_connections()
-            time.sleep(0.3)
+            time.sleep(0.2)
+            if self.is_cancelled():
+                return None
 
-            info = get_exit_info(require_warp=False, via=tag, timeout=7)
+            info = get_exit_info(require_warp=False, via=tag, timeout=5)
+            if self.is_cancelled():
+                return None
             if not info:
-                log(f"[vless {attempt}/{tries}] Node {tag} timed out / dead, trying next...", "yellow")
+                entry["live"] = False
+                log(f"[vless {attempt}/{total_plan}] Node {tag} timed out / dead, trying next...", "yellow")
                 continue
 
             if info.loc.upper() in self.excluded_countries:
-                log(f"[vless {attempt}/{tries}] Excluded loc={info.loc} ({info.format()}), skipping...", "yellow")
+                log(f"[vless {attempt}/{total_plan}] Excluded loc={info.loc} ({info.format()}), skipping...", "yellow")
                 continue
 
-            if info.block in tried:
-                log(f"[vless {attempt}/{tries}] Duplicate IP/block ({info.block}), trying next...", "yellow")
+            if info.block in tried_blocks and len(live_indices) > 1:
+                log(f"[vless {attempt}/{total_plan}] Duplicate IP/block ({info.block}), trying next...", "yellow")
                 continue
-            tried.add(info.block)
+            tried_blocks.add(info.block)
 
             if not do_quota:
                 self.last_quota = ("unknown", "skipped")
                 log(f"[vless] Switched to {info.format()}", "green")
                 return info
 
-            log(f"[probe {attempt}/{tries}] Checking OpenCode quota on {info.format()}...", "cyan")
-            kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+            log(f"[probe {attempt}/{total_plan}] Checking OpenCode quota on {info.format()}...", "cyan")
+            kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun, cancel_event=self.cancel_event)
+            if kind == "cancelled" or self.is_cancelled():
+                return None
             self.last_quota = (kind, detail)
             log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
             if kind in ("ok", "capacity"):
@@ -1481,9 +1649,11 @@ class Rotator:
         return None
 
     def rotate_until_quota(self, old_block: str = "", max_tries: int | None = None, check_quota: bool | None = None) -> ExitInfo | None:
+        if self.is_cancelled():
+            return None
         if self.active_mode == "warp":
             res = self.rotate_warp(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
-            if res:
+            if res or self.is_cancelled():
                 return res
             if self.requested_mode == "auto" and self.has_proxy_nodes():
                 log("[auto] WARP rotation did not yield clean quota; falling back to proxy pool!", "yellow")
@@ -1493,6 +1663,8 @@ class Rotator:
         return self.rotate_vless(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
 
     def startup(self, *, node_tag: str | None = None) -> ExitInfo | None:
+        if self.is_cancelled():
+            return None
         if node_tag:
             self.active_mode = "vless"
         elif self.requested_mode == "auto":
@@ -1503,27 +1675,37 @@ class Rotator:
         if node_tag:
             if not self.boot_vless(target_tag=node_tag, skip_sweep=True):
                 return None
+            if self.is_cancelled():
+                return None
             code, _ = core_api_request("PUT", "/proxies/proxy", {"name": node_tag}, timeout=3.0)
             if code not in (200, 204):
                 return None
             drop_connections()
-            info = get_exit_info(require_warp=False, via=node_tag, timeout=8)
-            if not info:
+            info = get_exit_info(require_warp=False, via=node_tag, timeout=6)
+            if not info or self.is_cancelled():
                 return None
             if self.check_quota:
-                kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+                kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun, cancel_event=self.cancel_event)
+                if kind == "cancelled" or self.is_cancelled():
+                    return None
                 self.last_quota = (kind, detail)
             return info
 
         if self.active_mode == "warp":
             if self.boot_warp():
-                info = self.wait_warp_tunnel(seconds=10.0, via=self.relay_hops[0] if self.relay_hops else "direct")
+                if self.is_cancelled():
+                    return None
+                info = self.wait_warp_tunnel(seconds=6.0, via=self.relay_hops[0] if self.relay_hops else "direct")
+                if self.is_cancelled():
+                    return None
                 if info and info.loc.upper() not in self.excluded_countries:
                     if not self.check_quota:
                         self.last_quota = ("unknown", "skipped")
                         return info
                     log(f"[probe] Checking OpenCode quota on {info.format()}...", "cyan")
-                    kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+                    kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun, cancel_event=self.cancel_event)
+                    if kind == "cancelled" or self.is_cancelled():
+                        return None
                     self.last_quota = (kind, detail)
                     log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
                     if kind in ("ok", "capacity"):
@@ -1532,7 +1714,7 @@ class Rotator:
                     return self.rotate_until_quota(old_block=info.block)
                 log("[warn] Initial WARP hop timed out or landed in excluded region; rotating...", "yellow")
                 return self.rotate_until_quota()
-            elif self.requested_mode == "auto" and self.has_proxy_nodes():
+            elif self.requested_mode == "auto" and self.has_proxy_nodes() and not self.is_cancelled():
                 log("[auto] WARP boot failed; switching to proxy pool!", "yellow")
                 if self.boot_vless():
                     return self.rotate_vless()
