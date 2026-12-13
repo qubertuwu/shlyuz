@@ -653,7 +653,7 @@ def build_singbox_config(
         "outbounds": outbounds,
         "route": {
             "find_process": use_tun,
-            "auto_detect_interface": True,
+            "auto_detect_interface": bool(use_tun),
             "default_domain_resolver": {"server": "local"},
             "rules": rules,
             "final": "direct",
@@ -1042,7 +1042,8 @@ class Rotator:
         return None
 
     def start_warp_relay(self, hop_spec: str) -> bool:
-        self._check_port_free(RELAY_PORT, "WARP relay")
+        self.pm.stop("warp_relay")
+        self._check_port_free(RELAY_PORT, "WARP relay", wait_sec=2.0)
         p = paths.ensure_data_dirs()
         env = os.environ.copy()
         env["SHLUZ_DATA_DIR"] = str(p["DATA_DIR"])
@@ -1069,7 +1070,8 @@ class Rotator:
         return True
 
     def start_usque(self) -> bool:
-        self._check_port_free(USQUE_PORT, "WARP proxy")
+        self.pm.stop("usque")
+        self._check_port_free(USQUE_PORT, "WARP proxy", wait_sec=2.0)
         p = paths.ensure_data_dirs()
         proc = self.pm.start(
             "usque",
@@ -1101,18 +1103,24 @@ class Rotator:
             return False
         return True
 
-    def _check_port_free(self, port: int, label: str) -> None:
+    def _check_port_free(self, port: int, label: str, *, wait_sec: float = 0.0) -> None:
         self.pm.cleanup_stale_pids()
-        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        s.settimeout(0.3)
-        try:
-            if s.connect_ex(("127.0.0.1", port)) == 0:
+        deadline = time.monotonic() + max(0.0, wait_sec)
+        while True:
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.settimeout(0.3)
+            try:
+                in_use = s.connect_ex(("127.0.0.1", port)) == 0
+            finally:
+                s.close()
+            if not in_use:
+                return
+            if time.monotonic() >= deadline:
                 raise RuntimeError(
                     f"Port 127.0.0.1:{port} ({label}) is already in use by another process. "
                     f"Stop Shluz or free port {port}."
                 )
-        finally:
-            s.close()
+            time.sleep(0.05)
 
     def start_singbox(
         self,
@@ -1121,8 +1129,9 @@ class Rotator:
         vless_entries: list[dict[str, Any]] | None = None,
         default_tag: str | None = None,
     ) -> None:
-        self._check_port_free(PROXY_PORT, "mixed proxy")
-        self._check_port_free(CORE_API_PORT, "Core API")
+        self.pm.stop("sing-box")
+        self._check_port_free(PROXY_PORT, "mixed proxy", wait_sec=2.0)
+        self._check_port_free(CORE_API_PORT, "Core API", wait_sec=2.0)
         p = paths.ensure_data_dirs()
         data_dir = p["DATA_DIR"]
         logs_dir = p["LOGS_DIR"]
@@ -1354,6 +1363,9 @@ class Rotator:
                     hops_tried = 0
                     excluded_skips = 0
                     foreign_count = sum(1 for h in self.relay_hops if h != "direct")
+                elif self.requested_mode == "auto" and self.has_proxy_nodes():
+                    log("[auto] WARP hops unreachable; switching immediately to proxy pool...", "yellow")
+                    return None
 
             if self.relay_hops:
                 self.relay_idx = (self.relay_idx + 1) % len(self.relay_hops)

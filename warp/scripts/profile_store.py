@@ -281,6 +281,9 @@ def normalize_outbound(
 
     tls = out.get("tls")
     if isinstance(tls, dict):
+        tls = dict(tls)
+        tls.pop("certificate_sha256", None)
+        out["tls"] = tls
         reality = tls.get("reality")
         if isinstance(reality, dict) and reality.get("enabled"):
             pubkey = str(reality.get("public_key") or "").strip()
@@ -375,7 +378,7 @@ def find_local_profiles_db(
             return cand, False
 
     # Do not leak host user's external profile DB when SHLUZ_DATA_DIR isolation is active
-    if os.environ.get("SHLUZ_DATA_DIR", "").strip() or data_dir is not None:
+    if os.environ.get("SHLUZ_DATA_DIR", "").strip():
         return None, False
 
     shluz_cfg_db = home / ".config" / "shluz" / "profiles.db"
