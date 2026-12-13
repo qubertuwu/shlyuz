@@ -37,19 +37,19 @@ jobs:
       - name: Build universal tarball & .deb
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-1.0.0}"
+          VERSION="${VERSION:-2.0.0}"
           chmod +x packaging/deb/build-deb.sh packaging/build-all.sh
           mkdir -p dist-packages
           bash packaging/deb/build-deb.sh "$VERSION" "$PWD/dist-packages"
           TMP="$(mktemp -d)"
-          mkdir -p "$TMP/shlyuz-$VERSION"
-          cp -a app warp scripts shlyuz.sh opencode-warp.sh stop-warp.sh install.sh LICENSE README.md "$TMP/shlyuz-$VERSION/"
-          rm -rf "$TMP/shlyuz-$VERSION/app/ui/node_modules" "$TMP/shlyuz-$VERSION/app/ui/src"
-          tar -czf "dist-packages/shlyuz-${VERSION}-linux-x86_64.tar.gz" -C "$TMP" "shlyuz-$VERSION"
+          mkdir -p "$TMP/shluz-$VERSION"
+          cp -a app warp scripts shluz.sh opencode-warp.sh stop-warp.sh install.sh LICENSE README.md "$TMP/shluz-$VERSION/"
+          rm -rf "$TMP/shluz-$VERSION/app/ui/node_modules" "$TMP/shluz-$VERSION/app/ui/src"
+          tar -czf "dist-packages/shluz-${VERSION}-linux-x86_64.tar.gz" -C "$TMP" "shluz-$VERSION"
       - name: Build Fedora/RHEL/openSUSE .rpm
         run: |
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cp -a app warp scripts shlyuz.sh opencode-warp.sh stop-warp.sh ~/rpmbuild/SOURCES/
+          cp -a app warp scripts shluz.sh opencode-warp.sh stop-warp.sh ~/rpmbuild/SOURCES/
           cp packaging/rpm/shlyuz.spec ~/rpmbuild/SPECS/
           rpmbuild -bb ~/rpmbuild/SPECS/shlyuz.spec
           cp ~/rpmbuild/RPMS/*/*.rpm dist-packages/
@@ -72,12 +72,13 @@ jobs:
           python-version: "3.12"
       - name: Install PyInstaller & pywebview
         run: pip install pyinstaller pywebview
-      - name: Build standalone shlyuz-windows-x64.exe
+      - name: Build standalone Shluz-windows-x64.exe
         run: |
           pyinstaller --noconfirm --onefile --windowed `
-            --name shlyuz-windows-x64 `
+            --name Shluz-windows-x64 `
             --add-data "app/ui/dist;app/ui/dist" `
             --add-data "app/icon.svg;app" `
+            --add-data "app/icon.png;app" `
             --add-data "warp/scripts;warp/scripts" `
             --add-data "warp/configs/hops.txt;warp/configs" `
             --add-data "warp/sing-box.json;warp" `
@@ -85,7 +86,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: dist/shlyuz-windows-x64.exe
+          path: dist/Shluz-windows-x64.exe
 
   publish-release:
     needs: [build-linux, build-windows]

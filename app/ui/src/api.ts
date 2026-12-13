@@ -23,11 +23,17 @@ export interface PathStatus {
 export interface AppSettings {
   max_tries: number;
   auto_launch_app: boolean;
+  minimize_to_tray: boolean;
+  notifications: boolean;
+  autostart: boolean;
   excluded_countries: string[];
 }
 
 export interface AppState {
+  app_name: string;
+  version: string;
   demo: boolean;
+  native_window: boolean;
   mode: "auto" | "warp" | "vless";
   active_mode: "warp" | "vless";
   use_tun: boolean;
@@ -52,7 +58,21 @@ export interface AppState {
   recent_events: LogEntry[];
 }
 
-export interface ThroneNode {
+export interface MetricPoint {
+  t: number;
+  down_kbps: number;
+  up_kbps: number;
+  ping_ms: number;
+}
+
+export interface MetricsPayload {
+  current: MetricPoint;
+  total_down_bytes: number;
+  total_up_bytes: number;
+  history: MetricPoint[];
+}
+
+export interface VlessNode {
   tag: string;
   name: string;
   country: string;
@@ -68,7 +88,7 @@ export interface NodesResponse {
   total: number;
   live_count: number;
   active_tag: string;
-  nodes: ThroneNode[];
+  nodes: VlessNode[];
 }
 
 export interface HopEntry {
@@ -90,8 +110,20 @@ export interface LogsResponse {
   lines: string[];
 }
 
+declare global {
+  interface Window {
+    webkit?: {
+      messageHandlers?: {
+        shluzWindow?: {
+          postMessage: (action: string) => void;
+        };
+      };
+    };
+  }
+}
+
 function getToken(): string {
-  const meta = document.querySelector<HTMLMetaElement>('meta[name="shlyuz-token"]');
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="shluz-token"]');
   return meta?.content ?? "";
 }
 
@@ -102,14 +134,25 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
   const res = await fetch(path, { ...init, headers });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as T;
+}
+
+export function sendWindowAction(action: "drag" | "minimize" | "maximize" | "tray" | "close" | "quit"): void {
+  const handler = window.webkit?.messageHandlers?.shluzWindow;
+  if (handler) {
+    handler.postMessage(action);
+    return;
+  }
+  apiRequest("/api/window", {
+    method: "POST",
+    body: JSON.stringify({ action }),
+  }).catch(() => {});
 }
 
 export const api = {
   getState: () => apiRequest<AppState>("/api/state"),
+  getMetrics: () => apiRequest<MetricsPayload>("/api/metrics"),
   getNodes: () => apiRequest<NodesResponse>("/api/nodes"),
   getHops: () => apiRequest<HopsResponse>("/api/hops"),
   getLogs: (stream: string) => apiRequest<LogsResponse>(`/api/logs?stream=${encodeURIComponent(stream)}`),
@@ -120,6 +163,11 @@ export const api = {
     }),
   restart: () =>
     apiRequest<{ ok: boolean; busy: boolean }>("/api/restart", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+  launchOpenCode: () =>
+    apiRequest<{ ok: boolean; error?: string }>("/api/launch-opencode", {
       method: "POST",
       body: JSON.stringify({}),
     }),
@@ -153,23 +201,28 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
-  subscribeEvents: (onState: (s: AppState) => void, onLog: (l: LogEntry) => void): (() => void) => {
+  subscribeEvents: (
+    onState: (s: AppState) => void,
+    onLog: (l: LogEntry) => void,
+    onMetrics: (m: MetricsPayload) => void
+  ): (() => void) => {
     const token = getToken();
     const url = token ? `/api/events?token=${encodeURIComponent(token)}` : "/api/events";
     const es = new EventSource(url);
     es.addEventListener("state", (ev) => {
       try {
         onState(JSON.parse((ev as MessageEvent).data) as AppState);
-      } catch {
-        // ignore malformed frames
-      }
+      } catch { /* ignore */ }
     });
     es.addEventListener("log", (ev) => {
       try {
         onLog(JSON.parse((ev as MessageEvent).data) as LogEntry);
-      } catch {
-        // ignore malformed frames
-      }
+      } catch { /* ignore */ }
+    });
+    es.addEventListener("metrics", (ev) => {
+      try {
+        onMetrics(JSON.parse((ev as MessageEvent).data) as MetricsPayload);
+      } catch { /* ignore */ }
     });
     return () => es.close();
   },

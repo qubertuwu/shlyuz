@@ -1,6 +1,6 @@
 {
-  "name": "shlyuz-ui",
-  "version": "1.0.0",
+  "name": "shluz-ui",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {

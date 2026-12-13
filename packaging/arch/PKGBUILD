@@ -1,47 +1,54 @@
 # Maintainer: qubertuwu <qubertuwu@users.noreply.github.com>
-pkgname=shlyuz
-pkgver=1.0.0
+pkgname=shluz
+pkgver=2.0.0
 pkgrel=1
-pkgdesc="Инженерный пульт управления Cloudflare WARP и VLESS/Reality для OpenCode"
+pkgdesc="Shluz — Native desktop tunnel controller for OpenCode (Cloudflare WARP & VLESS/Reality)"
 arch=('x86_64')
 url="https://github.com/qubertuwu/shlyuz"
 license=('MIT')
-depends=('python' 'python-gobject' 'webkit2gtk-4.1' 'gtk3' 'curl')
+depends=('python' 'python-gobject' 'webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'curl')
 optdepends=(
   'polkit: TUN-изоляция (sb-ocwarp) через pkexec'
+  'libnotify: системные уведомления'
 )
 source=()
 sha256sums=()
 
 package() {
-  local src="${SHLYUZ_SRC_DIR:-$startdir/../..}"
-  install -dm755 "$pkgdir/usr/lib/shlyuz" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" "$pkgdir/usr/share/icons/hicolor/scalable/apps" "$pkgdir/usr/share/licenses/$pkgname"
+  local src="${SHLUZ_SRC_DIR:-$startdir/../..}"
+  install -dm755 "$pkgdir/usr/lib/shluz" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps" "$pkgdir/usr/share/icons/hicolor/256x256/apps" \
+    "$pkgdir/usr/share/licenses/$pkgname"
 
-  cp -a "$src/app" "$pkgdir/usr/lib/shlyuz/"
-  rm -rf "$pkgdir/usr/lib/shlyuz/app/ui/node_modules" "$pkgdir/usr/lib/shlyuz/app/ui/src"
-  cp -a "$src/warp" "$pkgdir/usr/lib/shlyuz/"
-  rm -rf "$pkgdir/usr/lib/shlyuz/warp/logs/"*.log "$pkgdir/usr/lib/shlyuz/warp/configs/rot-"*.json "$pkgdir/usr/lib/shlyuz/warp/configs/usque-config.json" "$pkgdir/usr/lib/shlyuz/warp/configs/sing-box-active.json" "$pkgdir/usr/lib/shlyuz/warp/bin/"*
-  cp -a "$src/scripts" "$pkgdir/usr/lib/shlyuz/"
-  install -Dm755 "$src/shlyuz.sh" "$pkgdir/usr/lib/shlyuz/shlyuz.sh"
-  install -Dm755 "$src/opencode-warp.sh" "$pkgdir/usr/lib/shlyuz/opencode-warp.sh"
-  install -Dm755 "$src/stop-warp.sh" "$pkgdir/usr/lib/shlyuz/stop-warp.sh"
+  cp -a "$src/app" "$pkgdir/usr/lib/shluz/"
+  rm -rf "$pkgdir/usr/lib/shluz/app/ui/node_modules" "$pkgdir/usr/lib/shluz/app/ui/src"
+  cp -a "$src/warp" "$pkgdir/usr/lib/shluz/"
+  rm -rf "$pkgdir/usr/lib/shluz/warp/logs/"*.log "$pkgdir/usr/lib/shluz/warp/configs/rot-"*.json \
+         "$pkgdir/usr/lib/shluz/warp/configs/usque-config.json" "$pkgdir/usr/lib/shluz/warp/configs/sing-box-active.json" \
+         "$pkgdir/usr/lib/shluz/warp/bin/"*
+  cp -a "$src/scripts" "$pkgdir/usr/lib/shluz/"
+  install -Dm755 "$src/shluz.sh" "$pkgdir/usr/lib/shluz/shluz.sh"
+  install -Dm755 "$src/opencode-warp.sh" "$pkgdir/usr/lib/shluz/opencode-warp.sh"
+  install -Dm755 "$src/stop-warp.sh" "$pkgdir/usr/lib/shluz/stop-warp.sh"
 
-  ln -sf /usr/lib/shlyuz/shlyuz.sh "$pkgdir/usr/bin/shlyuz"
-  ln -sf /usr/lib/shlyuz/opencode-warp.sh "$pkgdir/usr/bin/opencode-warp"
-  ln -sf /usr/lib/shlyuz/stop-warp.sh "$pkgdir/usr/bin/stop-opencode-warp"
+  ln -sf /usr/lib/shluz/shluz.sh "$pkgdir/usr/bin/shluz"
+  ln -sf /usr/lib/shluz/opencode-warp.sh "$pkgdir/usr/bin/opencode-warp"
+  ln -sf /usr/lib/shluz/stop-warp.sh "$pkgdir/usr/bin/stop-opencode-warp"
 
-  install -Dm644 "$src/app/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/shlyuz.svg"
+  install -Dm644 "$src/app/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/shluz.svg"
+  install -Dm644 "$src/app/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/shluz.png"
   install -Dm644 "$src/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 
-  cat > "$pkgdir/usr/share/applications/shlyuz.desktop" <<'EOF'
+  cat > "$pkgdir/usr/share/applications/shluz.desktop" <<'EOF'
 [Desktop Entry]
-Name=Шлюз (Shlyuz)
-GenericName=OpenCode WARP & VLESS Tunnel
-Comment=Инженерный пульт управления WARP и VLESS для OpenCode
-Exec=/usr/bin/shlyuz
-Icon=shlyuz
+Name=Shluz
+GenericName=OpenCode Tunnel Controller
+Comment=WARP and VLESS/Reality tunnel controller for OpenCode
+Exec=/usr/bin/shluz
+Icon=shluz
 Terminal=false
 Type=Application
 Categories=Network;Utility;Development;
+StartupWMClass=shluz
 EOF
 }

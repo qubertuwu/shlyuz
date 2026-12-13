@@ -9,17 +9,22 @@ interface HopsViewProps {
 
 export function HopsView({ data, busy, onRefreshHops }: HopsViewProps) {
   return (
-    <section className="flex-1 p-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b" style={{ borderColor: "var(--line)" }}>
-        <div className="text-xs" style={{ color: "var(--muted)" }}>
-          Зарубежные WARP-хопы из <span className="font-mono-tech" style={{ color: "var(--text)" }}>warp/configs/hops.txt</span> (
-          <span className="font-mono-tech" style={{ color: "var(--text)" }}>{data?.count ?? 0}</span>)
+    <section className="p-5 sm:p-6 space-y-4 max-w-[1160px]">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight" style={{ color: "var(--text)" }}>
+            WARP Хопы
+          </h1>
+          <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+            Зарубежные транспортные хопы из <span className="font-mono-tech" style={{ color: "var(--text)" }}>warp/configs/hops.txt</span> ({data?.count ?? 0})
+          </p>
         </div>
+
         <button
           type="button"
           disabled={busy}
           onClick={onRefreshHops}
-          className="btn-tactile px-3 py-1.5 text-xs font-medium border flex items-center gap-2 cursor-pointer disabled:opacity-60"
+          className="btn-tactile px-3 py-1.5 text-xs font-medium border flex items-center gap-2 cursor-pointer disabled:opacity-55 hover:bg-[#1B1B21]"
           style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--text)" }}
         >
           <ArrowsClockwise size={14} />
@@ -28,43 +33,40 @@ export function HopsView({ data, busy, onRefreshHops }: HopsViewProps) {
         </button>
       </div>
 
-      {!data || data.hops.length === 0 ? (
-        <div className="py-12 text-center space-y-2 text-xs" style={{ color: "var(--faint)" }}>
-          <div>Список хопов пуст. Нажмите «Обновить хопы», чтобы запустить refresh_hops.py.</div>
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs font-mono-tech">
-            <thead>
-              <tr className="border-b" style={{ borderColor: "var(--line)", color: "var(--faint)" }}>
-                <th className="py-2 pr-3 font-medium">Схема</th>
-                <th className="py-2 px-3 font-medium">Узел</th>
-                <th className="py-2 pl-3 font-medium text-right">Состояние</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y" style={{ borderColor: "var(--line)" }}>
-              {data.hops.map((h) => (
-                <tr key={h.url} className="hover:bg-[#1C1F23]">
-                  <td className="py-2.5 pr-3">
-                    <span
-                      className="px-2 py-0.5 rounded border uppercase"
-                      style={{ borderColor: "var(--line)", color: "var(--muted)" }}
-                    >
-                      {h.scheme}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3" style={{ color: h.active ? "var(--accent)" : "var(--text)" }}>
-                    {h.endpoint}
-                  </td>
-                  <td className="py-2.5 pl-3 text-right" style={{ color: h.active ? "var(--ok)" : "var(--faint)" }}>
-                    {h.active ? "Активен" : "Готов"}
-                  </td>
+      <div className="card-mono overflow-hidden">
+        {!data || data.hops.length === 0 ? (
+          <div className="py-12 text-center text-xs" style={{ color: "var(--faint)" }}>
+            Список хопов пуст. Нажмите «Обновить хопы» для запуска сканера.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs font-mono-tech">
+              <thead>
+                <tr className="border-b" style={{ borderColor: "var(--line)", color: "var(--faint)" }}>
+                  <th className="py-2.5 px-4 font-medium">Протокол</th>
+                  <th className="py-2.5 px-3 font-medium">Узел</th>
+                  <th className="py-2.5 px-4 font-medium text-right">Состояние</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+              </thead>
+              <tbody className="divide-y" style={{ borderColor: "var(--line)" }}>
+                {data.hops.map((h) => (
+                  <tr key={h.url} className="hover:bg-[#1B1B21]">
+                    <td className="py-2.5 px-4">
+                      <span className="px-2 py-0.5 rounded border uppercase" style={{ borderColor: "var(--line-strong)", color: "var(--silver)" }}>
+                        {h.scheme}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3" style={{ color: h.active ? "var(--text)" : "var(--silver)" }}>{h.endpoint}</td>
+                    <td className="py-2.5 px-4 text-right" style={{ color: h.active ? "var(--ok)" : "var(--faint)" }}>
+                      {h.active ? "Активен" : "Готов"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </section>
   );
 }
