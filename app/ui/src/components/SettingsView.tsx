@@ -9,7 +9,7 @@ interface SettingsViewProps {
 const PATH_LABELS: Record<string, string> = {
   opencode_app: "OpenCode Desktop (AppImage / exe)",
   opencode_cli: "OpenCode CLI",
-  throne_db: "База подписок Throne (read-only)",
+  throne_db: "Локальная база VLESS-профилей (read-only)",
   drafts_db: "База лимитов drafts.sqlite",
   sing_box: "Бинарник sing-box",
   usque: "Бинарник usque (WARP)",

@@ -142,8 +142,8 @@ class ShlyuzController:
                 "colo": "IST",
                 "loc": "TR",
                 "warp": "off",
-                "via": "throne-6720",
-                "label": "United States, Cleveland | [BL]",
+                "via": "node-6720",
+                "label": "US East / Reality Edge",
             }
             if demo
             else None
@@ -176,11 +176,11 @@ class ShlyuzController:
         if self.demo:
             self._recent_events = [
                 {"ts": "11:45:52", "tag": "[CHECK OK]", "tone": "ok", "text": "vless 38.17.65.235 (TR / IST) -> 200 OK"},
-                {"ts": "11:45:14", "tag": "[probe 1/10]", "tone": "muted", "text": "Checking OpenCode quota via throne-6720"},
-                {"ts": "11:45:13", "tag": "[vless 1/10]", "tone": "accent", "text": "Switching to throne-6720 (United States, Cleveland)"},
-                {"ts": "11:45:13", "tag": "[init]", "tone": "muted", "text": "Throne VLESS + sing-box active (3 LIVE nodes ready)"},
+                {"ts": "11:45:14", "tag": "[probe 1/10]", "tone": "muted", "text": "Checking OpenCode quota via node-6720"},
+                {"ts": "11:45:13", "tag": "[vless 1/10]", "tone": "accent", "text": "Switching to node-6720 (US East / Reality Edge)"},
+                {"ts": "11:45:13", "tag": "[init]", "tone": "muted", "text": "VLESS + sing-box active (3 LIVE nodes ready)"},
                 {"ts": "11:45:00", "tag": "[vless]", "tone": "muted", "text": "Sweeping 116 nodes in parallel for opencode.ai reachability"},
-                {"ts": "11:44:55", "tag": "[vless]", "tone": "muted", "text": "Loading VLESS/Reality profiles from throne.db (read-only)"},
+                {"ts": "11:44:55", "tag": "[vless]", "tone": "muted", "text": "Loading VLESS/Reality profiles from local profile store (read-only)"},
             ]
             return
         log_path = LOG_STREAMS["rotator"]
@@ -231,6 +231,15 @@ class ShlyuzController:
         return self.rotator
 
     def _paths_status(self) -> dict[str, dict[str, Any]]:
+        if self.demo:
+            return {
+                "opencode_app": {"path": "~/.local/bin/opencode-desktop-linux-x86_64.AppImage", "exists": True},
+                "opencode_cli": {"path": "~/.config/ai.opencode.desktop/cli/opencode-cli", "exists": True},
+                "throne_db": {"path": "~/.config/<client>/config/profiles.db", "exists": True},
+                "drafts_db": {"path": "~/.config/ai.opencode.desktop/drafts.sqlite", "exists": True},
+                "sing_box": {"path": "~/.local/share/shlyuz/warp/bin/sing-box", "exists": True},
+                "usque": {"path": "~/.local/share/shlyuz/warp/bin/usque", "exists": True},
+            }
         app_bin = core.find_opencode_app()
         cli_bin = core.find_opencode_cli()
         return {
@@ -289,17 +298,17 @@ class ShlyuzController:
     def get_nodes(self) -> dict[str, Any]:
         if self.demo:
             return {
-                "source": str(core.THRONE_DB),
+                "source": "local profile store",
                 "available": True,
                 "total": 116,
                 "live_count": 3,
-                "active_tag": (self.exit_info or {}).get("via", "throne-6720"),
+                "active_tag": (self.exit_info or {}).get("via", "node-6720"),
                 "nodes": [
-                    {"tag": "throne-6720", "name": "United States, Cleveland | [BL]", "country": "US", "proto": "xrayvless / reality", "server": "38.17.65.235:443", "latency": 142, "live": True},
-                    {"tag": "throne-5900", "name": "Нидерланды / AMS Edge", "country": "NL", "proto": "vless / reality", "server": "91.215.43.114:443", "latency": 87, "live": True},
-                    {"tag": "throne-439", "name": "439 / нидерланды #236", "country": "NL", "proto": "vless / tls", "server": "158.101.158.101:443", "latency": 118, "live": True},
-                    {"tag": "throne-5899", "name": "Нидерланды / резерв", "country": "NL", "proto": "vless / ws", "server": "91.215.43.114:443", "latency": -1, "live": False},
-                    {"tag": "throne-2948", "name": "Польша #1", "country": "PL", "proto": "xrayvless / reality", "server": "185.203.11.42:443", "latency": -1, "live": False},
+                    {"tag": "node-6720", "name": "US East / Reality Edge", "country": "US", "proto": "vless / reality", "server": "38.17.65.235:443", "latency": 142, "live": True},
+                    {"tag": "node-5900", "name": "Netherlands / AMS Edge", "country": "NL", "proto": "vless / reality", "server": "91.215.43.114:443", "latency": 87, "live": True},
+                    {"tag": "node-439", "name": "Japan / NRT Transit", "country": "JP", "proto": "vless / tls", "server": "158.101.158.101:443", "latency": 118, "live": True},
+                    {"tag": "node-5899", "name": "Netherlands / Standby", "country": "NL", "proto": "vless / ws", "server": "91.215.43.114:443", "latency": -1, "live": False},
+                    {"tag": "node-2948", "name": "Poland / WAW #1", "country": "PL", "proto": "vless / reality", "server": "185.203.11.42:443", "latency": -1, "live": False},
                 ],
             }
 
@@ -388,6 +397,24 @@ class ShlyuzController:
         }
 
     def get_log_stream(self, stream: str, lines: int = 200) -> dict[str, Any]:
+        if self.demo:
+            sample = [
+                "[11:44:55] === Shlyuz Tunnel Controller (mode=vless, net=PROXY) ===",
+                "[11:44:55] [vless] Loading VLESS/Reality profiles from local store (read-only)...",
+                "[11:45:00] [vless] Sweeping 116 nodes in parallel for opencode.ai reachability...",
+                "[11:45:13] [init] VLESS + sing-box active (3 LIVE nodes ready, PROXY http://127.0.0.1:10808)",
+                "[11:45:13] [vless 1/10] Switching to node-6720 (US East / Reality Edge)...",
+                "[11:45:14] [probe 1/10] Checking OpenCode quota on 38.17.65.235 (loc=TR, colo=IST, via=node-6720)...",
+                "[11:45:52] [probe] 38.17.65.235 (loc=TR, colo=IST, via=node-6720) -> ok (200 OK)",
+                "[11:45:52] [CHECK OK] Active mode=vless, exit=38.17.65.235 (loc=TR, colo=IST, via=node-6720)",
+                "[11:46:02] === Shlyuz Tunnel Controller (mode=warp, net=PROXY) ===",
+                "[11:46:03] [init] WARP + sing-box active (PROXY http://127.0.0.1:10808, hop=http://200.26.170.170:9001)",
+                "[11:46:16] [warp 1/6] Trying WARP via http://20.235.56.94:8080...",
+                "[11:46:24] [probe 1/6] Checking OpenCode quota on 2a09:bac5:3fda:7eb::ca:1db (loc=IN, colo=BOM, warp=on)...",
+                "[11:46:41] [probe] 2a09:bac5:3fda:7eb::ca:1db (loc=IN, colo=BOM, warp=on) -> ok (200 OK)",
+                "[11:46:41] [CHECK OK] Active mode=warp, exit=2a09:bac5:3fda:7eb::ca:1db (loc=IN, colo=BOM)",
+            ]
+            return {"stream": stream, "path": f"warp/logs/{stream}.log", "lines": sample}
         path = LOG_STREAMS.get(stream, LOG_STREAMS["rotator"])
         if not path.is_file():
             return {"stream": stream, "path": str(path), "lines": []}
@@ -459,8 +486,8 @@ class ShlyuzController:
                         "colo": "AMS",
                         "loc": "NL",
                         "warp": "off",
-                        "via": node_tag or "throne-5900",
-                        "label": "Нидерланды / AMS Edge",
+                        "via": node_tag or "node-5900",
+                        "label": "Netherlands / AMS Edge",
                     }
                     self.latency_ms = 87
                 self.status = "connected"
@@ -568,8 +595,8 @@ class ShlyuzController:
                     "colo": "IST",
                     "loc": "TR",
                     "warp": "off",
-                    "via": "throne-6720",
-                    "label": "United States, Cleveland | [BL]",
+                    "via": "node-6720",
+                    "label": "US East / Reality Edge",
                 }
                 self.latency_ms = 142
             self._append_event({"ts": time.strftime("%H:%M:%S"), "tag": "[mode]", "text": f"Switched mode to {self.mode.upper()}", "tone": "accent"})

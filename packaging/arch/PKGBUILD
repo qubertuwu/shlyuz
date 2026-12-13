@@ -2,14 +2,13 @@
 pkgname=shlyuz
 pkgver=1.0.0
 pkgrel=1
-pkgdesc="Инженерный пульт управления Cloudflare WARP и Throne VLESS для OpenCode"
+pkgdesc="Инженерный пульт управления Cloudflare WARP и VLESS/Reality для OpenCode"
 arch=('x86_64')
 url="https://github.com/qubertuwu/shlyuz"
 license=('MIT')
 depends=('python' 'python-gobject' 'webkit2gtk-4.1' 'gtk3' 'curl')
 optdepends=(
   'polkit: TUN-изоляция (sb-ocwarp) через pkexec'
-  'throne: чтение VLESS/Reality подписок из throne.db'
 )
 source=()
 sha256sums=()
@@ -38,7 +37,7 @@ package() {
 [Desktop Entry]
 Name=Шлюз (Shlyuz)
 GenericName=OpenCode WARP & VLESS Tunnel
-Comment=Инженерный пульт управления WARP и Throne VLESS для OpenCode
+Comment=Инженерный пульт управления WARP и VLESS для OpenCode
 Exec=/usr/bin/shlyuz
 Icon=shlyuz
 Terminal=false

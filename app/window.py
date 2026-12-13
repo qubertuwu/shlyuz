@@ -115,7 +115,7 @@ def _open_windows_app(url: str, on_close) -> bool:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Шлюз — OpenCode WARP / Throne VLESS Desktop")
+    ap = argparse.ArgumentParser(description="Шлюз — OpenCode WARP / VLESS Desktop")
     ap.add_argument("--port", type=int, default=0, help="Local bind port (default: ephemeral)")
     ap.add_argument("--demo", action="store_true", help="Demo mode with sample telemetry")
     ap.add_argument("--browser", action="store_true", help="Open in default web browser instead of native window")

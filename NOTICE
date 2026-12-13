@@ -32,8 +32,6 @@ TRADEMARK DISCLAIMER
 --------------------
 "Cloudflare" and "Cloudflare WARP" are registered trademarks of Cloudflare, Inc.
 "OpenCode" is a trademark of its respective authors.
-"Throne" is an independent proxy client; Shlyuz reads its SQLite database strictly
-in read-only mode without modifying user profiles.
 
 Shlyuz is an independent open-source utility and is not affiliated with, endorsed by,
-or sponsored by Cloudflare, Inc., OpenCode, or the Throne project.
+or sponsored by Cloudflare, Inc. or OpenCode.

@@ -218,7 +218,7 @@ export function DeskView({
           <div className="text-xs" style={{ color: "var(--faint)" }}>
             {state.active_mode === "warp"
               ? "WARP (usque v4.2): ротация зарубежных хопов из hops.txt"
-              : "Throne VLESS: чтение throne.db + быстрый прозвон через Clash API"}
+              : "VLESS / Reality: чтение локальной базы профилей + прозвон через Clash API"}
           </div>
         </div>
 

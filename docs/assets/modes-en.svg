@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="352" viewBox="0 0 1280 352" role="img" aria-label="NETWORK ISOLATION MODES">
+  <title>NETWORK ISOLATION MODES</title>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#262A2F" stroke-width="0.6" stroke-opacity="0.35"/>
+    </pattern>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E0A458"/>
+    </marker>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8A9099"/>
+    </marker>
+    <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6DBE8C"/>
+    </marker>
+    <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E06C5F"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="352" rx="16" fill="#0E0F11"/>
+  <rect width="1280" height="352" rx="16" fill="url(#grid)"/>
+  <rect x="0.5" y="0.5" width="1279" height="351" rx="15.5" fill="none" stroke="#262A2F"/>
+
+  <text x="40" y="42" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" letter-spacing="1.2">NETWORK ISOLATION MODES</text>
+  <text x="40" y="68" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="600">Choose lightweight zero-root local proxy or kernel-level process TUN isolation</text>
+  <rect x="40" y="94" width="588" height="230" rx="14" fill="#15171A" stroke="#262A2F"/>
+  <rect x="62" y="114" width="164" height="24" rx="6" fill="#6DBE8C" fill-opacity="0.14" stroke="#6DBE8C" stroke-opacity="0.45"/>
+  <text x="72" y="130" fill="#6DBE8C" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5" font-weight="600">DEFAULT · ZERO ROOT</text>
+  <text x="62" y="164" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">Proxy Mode (127.0.0.1:10808)</text>
+  <line x1="62" y1="178" x2="606" y2="178" stroke="#262A2F"/>
+  <text x="62" y="204" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Privileges</text>
+  <text x="196" y="204" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Standard user account, no sudo or administrator needed</text>
+  <text x="62" y="230" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Mechanism</text>
+  <text x="196" y="230" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Local mixed HTTP/SOCKS5 + HTTP_PROXY / --proxy-server</text>
+  <text x="62" y="256" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Scope</text>
+  <text x="196" y="256" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Strictly processes launched by Shlyuz (OpenCode Desktop/CLI)</text>
+  <text x="62" y="282" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Coexistence</text>
+  <text x="196" y="282" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Runs safely alongside existing system VPNs and proxies</text>
+  <text x="62" y="308" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Platforms</text>
+  <text x="196" y="308" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">All Linux distributions and Windows 10 / 11</text>
+  <rect x="652" y="94" width="588" height="230" rx="14" fill="#15171A" stroke="#262A2F"/>
+  <rect x="674" y="114" width="225" height="24" rx="6" fill="#E0A458" fill-opacity="0.14" stroke="#E0A458" stroke-opacity="0.45"/>
+  <text x="684" y="130" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5" font-weight="600">OPTIONAL · PKEXEC / SUDO -E</text>
+  <text x="674" y="164" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">TUN Mode (sb-ocwarp interface)</text>
+  <line x1="674" y1="178" x2="1218" y2="178" stroke="#262A2F"/>
+  <text x="674" y="204" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Privileges</text>
+  <text x="808" y="204" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Elevated via pkexec or sudo -E only when enabled</text>
+  <text x="674" y="230" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Mechanism</text>
+  <text x="808" y="230" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Virtual sing-box TUN device with process-name routing rules</text>
+  <text x="674" y="256" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Scope</text>
+  <text x="808" y="256" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Captures ai.opencode, opencode-cli, opencode + blocks QUIC UDP/443</text>
+  <text x="674" y="282" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">DNS &amp; GUI</text>
+  <text x="808" y="282" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">DoH 1.1.1.1:443, preserves Wayland/X11 env &amp; desktop file ownership</text>
+  <text x="674" y="308" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Platforms</text>
+  <text x="808" y="308" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Linux (kernel with /dev/net/tun support)</text>
+
+</svg>

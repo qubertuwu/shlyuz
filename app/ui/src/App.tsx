@@ -19,7 +19,7 @@ type TabId = "desk" | "nodes" | "hops" | "logs" | "settings";
 
 const NAV_ITEMS: { id: TabId; label: string; icon: typeof Pulse }[] = [
   { id: "desk", label: "Пульт", icon: Pulse },
-  { id: "nodes", label: "Ноды Throne VLESS", icon: Graph },
+  { id: "nodes", label: "Ноды VLESS", icon: Graph },
   { id: "hops", label: "Хопы WARP", icon: ListBullets },
   { id: "logs", label: "Журнал", icon: TerminalWindow },
   { id: "settings", label: "Настройки", icon: Faders },

@@ -40,7 +40,7 @@ export function NodesView({ data, loading, onSweep, onSelectNode }: NodesViewPro
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b" style={{ borderColor: "var(--line)" }}>
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span style={{ color: "var(--muted)" }}>
-            База <span className="font-mono-tech" style={{ color: "var(--text)" }}>throne.db</span> (read-only):{" "}
+            Локальная база профилей (read-only):{" "}
             <span className="font-mono-tech" style={{ color: "var(--text)" }}>{data?.total ?? 0}</span> загружено ·{" "}
             <span className="font-mono-tech" style={{ color: "var(--ok)" }}>{data?.live_count ?? 0} живых</span>
           </span>
@@ -93,12 +93,12 @@ export function NodesView({ data, loading, onSweep, onSelectNode }: NodesViewPro
 
       {!data?.available ? (
         <div className="py-12 text-center space-y-2 text-sm" style={{ color: "var(--muted)" }}>
-          <div>Файл подписок Throne не найден</div>
+          <div>Локальная база VLESS-профилей не найдена</div>
           <div className="text-xs font-mono-tech" style={{ color: "var(--faint)" }}>
-            {data?.source || "~/.config/Throne/config/throne.db"}
+            {data?.source || "Путь к SQLite-базе профилей не настроен"}
           </div>
           <div className="text-xs" style={{ color: "var(--faint)" }}>
-            Добавьте подписку VLESS в Throne или используйте режим WARP.
+            Подключите базу VLESS-профилей или переключитесь на режим WARP.
           </div>
         </div>
       ) : filtered.length === 0 ? (

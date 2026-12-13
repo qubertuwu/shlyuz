@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="380" viewBox="0 0 1280 380" role="img" aria-label="АРХИТЕКТУРА СИСТЕМЫ · 4 ИЗОЛИРОВАННЫХ СЛОЯ">
+  <title>АРХИТЕКТУРА СИСТЕМЫ · 4 ИЗОЛИРОВАННЫХ СЛОЯ</title>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#262A2F" stroke-width="0.6" stroke-opacity="0.35"/>
+    </pattern>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E0A458"/>
+    </marker>
+    <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8A9099"/>
+    </marker>
+    <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6DBE8C"/>
+    </marker>
+    <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E06C5F"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="380" rx="16" fill="#0E0F11"/>
+  <rect width="1280" height="380" rx="16" fill="url(#grid)"/>
+  <rect x="0.5" y="0.5" width="1279" height="379" rx="15.5" fill="none" stroke="#262A2F"/>
+
+  <text x="40" y="44" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" letter-spacing="1.2">АРХИТЕКТУРА СИСТЕМЫ · 4 ИЗОЛИРОВАННЫХ СЛОЯ</text>
+  <text x="40" y="70" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="600">Локальный веб-мост без Electron: нативное окно + Python stdlib + sing-box / usque</text>
+  <rect x="40" y="96" width="282" height="244" rx="14" fill="#15171A" stroke="#E0A458" stroke-opacity="0.6"/>
+  <text x="60" y="128" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="700">01</text>
+  <text x="88" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">ИНТЕРФЕЙС И ОКНО</text>
+  <text x="60" y="150" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">app/window.py · app/ui/dist</text>
+  <line x1="60" y1="166" x2="302" y2="166" stroke="#262A2F"/>
+  <circle cx="64" cy="190" r="2.2" fill="#E0A458"/>
+  <text x="76" y="194" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Linux: GTK3 + WebKit2 4.1 (1120×720)</text>
+  <circle cx="64" cy="224" r="2.2" fill="#E0A458"/>
+  <text x="76" y="228" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Windows: WebView2 / Edge --app (.exe)</text>
+  <circle cx="64" cy="258" r="2.2" fill="#E0A458"/>
+  <text x="76" y="262" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">React 19 · Tailwind v4 · Geist · Motion</text>
+  <circle cx="64" cy="292" r="2.2" fill="#E0A458"/>
+  <text x="76" y="296" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">EN/RU хоткеи по KeyboardEvent.code</text>
+  <line x1="325" y1="218" x2="341" y2="218" stroke="#E0A458" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <rect x="346" y="96" width="282" height="244" rx="14" fill="#15171A" stroke="#262A2F" stroke-opacity="1"/>
+  <text x="366" y="128" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="700">02</text>
+  <text x="394" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">ЛОКАЛЬНЫЙ API-МОСТ</text>
+  <text x="366" y="150" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">app/server.py</text>
+  <line x1="366" y1="166" x2="608" y2="166" stroke="#262A2F"/>
+  <circle cx="370" cy="190" r="2.2" fill="#8A9099"/>
+  <text x="382" y="194" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Только 127.0.0.1 (случайный порт)</text>
+  <circle cx="370" cy="224" r="2.2" fill="#8A9099"/>
+  <text x="382" y="228" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Одноразовый Bearer-токен на сессию</text>
+  <circle cx="370" cy="258" r="2.2" fill="#8A9099"/>
+  <text x="382" y="262" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">REST /api/state|rotate|check|mode</text>
+  <circle cx="370" cy="292" r="2.2" fill="#8A9099"/>
+  <text x="382" y="296" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">SSE /api/events — живые логи и статус</text>
+  <line x1="631" y1="218" x2="647" y2="218" stroke="#E0A458" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <rect x="652" y="96" width="282" height="244" rx="14" fill="#15171A" stroke="#262A2F" stroke-opacity="1"/>
+  <text x="672" y="128" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="700">03</text>
+  <text x="700" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">ЯДРО РОТАЦИИ</text>
+  <text x="672" y="150" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">warp/run.py · scripts/</text>
+  <line x1="672" y1="166" x2="914" y2="166" stroke="#262A2F"/>
+  <circle cx="676" cy="190" r="2.2" fill="#8A9099"/>
+  <text x="688" y="194" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Rotator: Auto / WARP / VLESS</text>
+  <circle cx="676" cy="224" r="2.2" fill="#8A9099"/>
+  <text x="688" y="228" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">ProcessManager: учёт PID (pids.json)</text>
+  <circle cx="676" cy="258" r="2.2" fill="#8A9099"/>
+  <text x="688" y="262" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Проба квоты через opencode-cli</text>
+  <circle cx="676" cy="292" r="2.2" fill="#8A9099"/>
+  <text x="688" y="296" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Сброс free-limit в drafts.sqlite</text>
+  <line x1="937" y1="218" x2="953" y2="218" stroke="#E0A458" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <rect x="958" y="96" width="282" height="244" rx="14" fill="#15171A" stroke="#6DBE8C" stroke-opacity="0.6"/>
+  <text x="978" y="128" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" font-weight="700">04</text>
+  <text x="1006" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">СЕТЕВЫЕ ДВИЖКИ</text>
+  <text x="978" y="150" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">warp/bin/ · configs/</text>
+  <line x1="978" y1="166" x2="1220" y2="166" stroke="#262A2F"/>
+  <circle cx="982" cy="190" r="2.2" fill="#8A9099"/>
+  <text x="994" y="194" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">sing-box: :10808 / TUN sb-ocwarp</text>
+  <circle cx="982" cy="224" r="2.2" fill="#8A9099"/>
+  <text x="994" y="228" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">Clash API :9091 (быстрый sweep нод)</text>
+  <circle cx="982" cy="258" r="2.2" fill="#8A9099"/>
+  <text x="994" y="262" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">usque v4.2: Cloudflare WARP MASQUE</text>
+  <circle cx="982" cy="292" r="2.2" fill="#8A9099"/>
+  <text x="994" y="296" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12.5">warp_relay.py + hops.txt (зарубежные)</text>
+
+</svg>

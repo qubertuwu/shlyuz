@@ -33,7 +33,7 @@ cat > "$STAGE/usr/share/applications/shlyuz.desktop" <<'EOF'
 [Desktop Entry]
 Name=Шлюз (Shlyuz)
 GenericName=OpenCode WARP & VLESS Tunnel
-Comment=Инженерный пульт управления WARP и Throne VLESS для OpenCode
+Comment=Инженерный пульт управления WARP и VLESS для OpenCode
 Exec=/usr/bin/shlyuz
 Icon=shlyuz
 Terminal=false
@@ -53,9 +53,9 @@ Installed-Size: $INSTALLED_SIZE
 Depends: python3 (>= 3.10), python3-gi, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, curl
 Maintainer: qubertuwu <qubertuwu@users.noreply.github.com>
 Homepage: https://github.com/qubertuwu/shlyuz
-Description: OpenCode WARP and Throne VLESS desktop tunnel controller
+Description: OpenCode WARP and VLESS/Reality desktop tunnel controller
  Native dark-mode engineering console for managing Cloudflare WARP (usque)
- and Throne VLESS/Reality (sing-box) routing, IP rotation, and quota checks.
+ and VLESS/Reality (sing-box) routing, IP rotation, and quota checks.
 EOF
 
 echo "2.0" > "$WORK/debian-binary"

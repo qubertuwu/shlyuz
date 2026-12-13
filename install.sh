@@ -33,13 +33,13 @@ cat > "$APPS_DIR/shlyuz.desktop" <<EOF
 [Desktop Entry]
 Name=Шлюз (Shlyuz)
 GenericName=OpenCode WARP & VLESS Tunnel
-Comment=Инженерный пульт управления WARP и Throne VLESS для OpenCode
+Comment=Инженерный пульт управления WARP и VLESS для OpenCode
 Exec=$BIN_DIR/shlyuz
 Icon=$SHARE_DIR/app/icon.svg
 Terminal=false
 Type=Application
 Categories=Network;Utility;Development;
-Keywords=opencode;warp;vless;throne;proxy;tunnel;
+Keywords=opencode;warp;vless;proxy;tunnel;
 EOF
 
 if [[ ! -x "$SHARE_DIR/warp/bin/sing-box" || ! -x "$SHARE_DIR/warp/bin/usque" ]]; then

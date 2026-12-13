@@ -18,7 +18,7 @@ export function RouteTopology({ state }: RouteTopologyProps) {
       ? state.exit.via.replace(/^https?:\/\/|^socks5:\/\//, "").slice(0, 15)
       : state.active_mode === "warp"
         ? "usque · WARP"
-        : "Throne VLESS";
+        : "VLESS Reality";
 
   const midSub = isIdle
     ? "ожидание"
@@ -44,11 +44,6 @@ export function RouteTopology({ state }: RouteTopologyProps) {
         ? "#E0A458"
         : "#6DBE8C";
 
-  const pathD =
-    isLimit || isError
-      ? "M 118 48 L 222 48 M 338 48 L 438 48"
-      : "M 118 48 L 222 48 M 338 48 L 438 48 M 554 48 L 596 48";
-
   const pathKey = `${state.active_mode}-${state.exit?.ip ?? "none"}-${state.status}`;
 
   return (
@@ -71,14 +66,18 @@ export function RouteTopology({ state }: RouteTopologyProps) {
           role="img"
           aria-label="Схема сетевого маршрута от OpenCode до opencode.ai"
         >
-          <line x1="118" y1="48" x2="222" y2="48" stroke="#262A2F" strokeWidth="2" />
-          <line x1="338" y1="48" x2="438" y2="48" stroke="#262A2F" strokeWidth="2" />
-          <line x1="554" y1="48" x2="596" y2="48" stroke="#262A2F" strokeWidth="2" />
+          <line x1="132" y1="48" x2="222" y2="48" stroke="#262A2F" strokeWidth="2" />
+          <line x1="346" y1="48" x2="434" y2="48" stroke="#262A2F" strokeWidth="2" />
+          <line x1="558" y1="48" x2="594" y2="48" stroke="#262A2F" strokeWidth="2" />
 
           {!isIdle && (
             <motion.path
               key={pathKey}
-              d={pathD}
+              d={
+                isLimit || isError
+                  ? "M 132 48 L 222 48 M 346 48 L 434 48"
+                  : "M 132 48 L 222 48 M 346 48 L 434 48 M 558 48 L 594 48"
+              }
               fill="none"
               stroke="#E0A458"
               strokeWidth="2.25"
@@ -91,9 +90,9 @@ export function RouteTopology({ state }: RouteTopologyProps) {
 
           {(isLimit || isError) && (
             <line
-              x1="554"
+              x1="558"
               y1="48"
-              x2="596"
+              x2="594"
               y2="48"
               stroke="#E06C5F"
               strokeWidth="2.25"
@@ -102,7 +101,7 @@ export function RouteTopology({ state }: RouteTopologyProps) {
           )}
 
           <g transform="translate(8, 22)">
-            <rect width="110" height="52" rx="10" fill="#0E0F11" stroke="#262A2F" />
+            <rect width="124" height="52" rx="10" fill="#0E0F11" stroke="#262A2F" />
             <text x="12" y="22" fill="#E6E8EA" fontSize="12" fontWeight="600">
               OpenCode
             </text>
@@ -112,7 +111,7 @@ export function RouteTopology({ state }: RouteTopologyProps) {
           </g>
 
           <g transform="translate(222, 22)">
-            <rect width="116" height="52" rx="10" fill="#0E0F11" stroke="#262A2F" />
+            <rect width="124" height="52" rx="10" fill="#0E0F11" stroke="#262A2F" />
             <text x="12" y="22" fill="#E6E8EA" fontSize="12" fontWeight="600">
               sing-box
             </text>
@@ -121,9 +120,9 @@ export function RouteTopology({ state }: RouteTopologyProps) {
             </text>
           </g>
 
-          <g transform="translate(438, 22)">
+          <g transform="translate(434, 22)">
             <rect
-              width="116"
+              width="124"
               height="52"
               rx="10"
               fill="#0E0F11"
@@ -138,8 +137,8 @@ export function RouteTopology({ state }: RouteTopologyProps) {
             </text>
           </g>
 
-          <g transform="translate(596, 22)">
-            <rect width="76" height="52" rx="10" fill="#0E0F11" stroke="#262A2F" />
+          <g transform="translate(594, 22)">
+            <rect width="78" height="52" rx="10" fill="#0E0F11" stroke="#262A2F" />
             <text x="10" y="22" fill="#E6E8EA" fontSize="12" fontWeight="600">
               Zen API
             </text>

@@ -1,7 +1,7 @@
 Name:           shlyuz
 Version:        1.0.0
 Release:        1%{?dist}
-Summary:        OpenCode WARP and Throne VLESS desktop tunnel controller
+Summary:        OpenCode WARP and VLESS/Reality desktop tunnel controller
 
 License:        MIT
 URL:            https://github.com/qubertuwu/shlyuz
@@ -9,7 +9,7 @@ Requires:       python3 >= 3.10, python3-gobject, webkit2gtk4.1, gtk3, curl
 
 %description
 Shlyuz is a native dark-mode desktop control console for OpenCode WARP (usque)
-and Throne VLESS/Reality (sing-box) tunneling, IP rotation, and quota checks.
+and VLESS/Reality (sing-box) tunneling, IP rotation, and quota checks.
 
 %install
 mkdir -p %{buildroot}/usr/lib/shlyuz %{buildroot}/usr/bin %{buildroot}/usr/share/applications %{buildroot}/usr/share/icons/hicolor/scalable/apps
@@ -29,7 +29,7 @@ cat > %{buildroot}/usr/share/applications/shlyuz.desktop <<'EOF'
 [Desktop Entry]
 Name=Шлюз (Shlyuz)
 GenericName=OpenCode WARP & VLESS Tunnel
-Comment=Инженерный пульт управления WARP и Throne VLESS для OpenCode
+Comment=Инженерный пульт управления WARP и VLESS для OpenCode
 Exec=/usr/bin/shlyuz
 Icon=shlyuz
 Terminal=false
