@@ -27,6 +27,10 @@ from typing import Any
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 
+# Prevent blank/frozen WebKitGTK surface on NVIDIA + Wayland (Hyprland)
+if sys.platform != "win32":
+    os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+
 from server import ShluzHTTPServer, start_server  # noqa: E402
 
 
@@ -96,10 +100,12 @@ def _open_linux_gtk(
     try:
         import gi  # type: ignore[import-not-found]
 
+        gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         gi.require_version("WebKit2", "4.1")
         from gi.repository import Gdk, GLib, Gtk, WebKit2  # type: ignore[import-not-found]
-    except Exception:
+    except Exception as exc:
+        print(f"[shluz] GTK3/WebKit2 unavailable: {exc}", file=sys.stderr, flush=True)
         return False
 
     GLib.set_prgname("shluz")
@@ -380,6 +386,14 @@ def main() -> int:
         else:
             if _open_linux_gtk(httpd, url, start_minimized=args.minimized, on_quit=_cleanup):
                 return 0
+            print(
+                "[shluz] Не удалось открыть нативное окно GTK3/WebKit2. "
+                "Для запуска в браузере используйте флаг --browser.",
+                file=sys.stderr,
+                flush=True,
+            )
+            _cleanup()
+            return 1
 
     print(f"Shluz запущен в браузере: {url}", flush=True)
     webbrowser.open(url)
