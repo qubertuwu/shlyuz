@@ -5,6 +5,20 @@ interface TitleBarProps {
   state: AppState | null;
 }
 
+function getCapsuleLabel(state: AppState | null): string {
+  if (!state || state.status === "idle") return "Отключено";
+  if (state.status === "connecting") return "Подключение...";
+  if (state.status === "rotating") {
+    return `Подбор ${state.attempt.current}/${state.attempt.max}`;
+  }
+  if (state.status === "error") return "Ошибка туннеля";
+  if (state.status === "quota-exhausted") return "Лимит квоты";
+  if (state.exit) {
+    return `${state.active_mode.toUpperCase()} · ${state.exit.loc} · ${state.exit.ip}`;
+  }
+  return "Подключено";
+}
+
 export function TitleBar({ state }: TitleBarProps) {
   const isConn = state?.status === "connected";
   const isRot = state?.status === "rotating" || state?.status === "connecting";
@@ -66,14 +80,8 @@ export function TitleBar({ state }: TitleBarProps) {
           className={`w-1.5 h-1.5 rounded-full ${isConn ? "dot-live" : ""}`}
           style={{ backgroundColor: dotColor }}
         />
-        <span style={{ color: "var(--silver)" }}>
-          {!state || state.status === "idle"
-            ? "Отключено"
-            : isRot
-              ? `Подбор ${state.attempt.current}/${state.attempt.max}`
-              : state.exit
-                ? `${state.active_mode.toUpperCase()} · ${state.exit.loc} · ${state.exit.ip}`
-                : state.status}
+        <span style={{ color: isErr ? "var(--err)" : "var(--silver)" }}>
+          {getCapsuleLabel(state)}
         </span>
       </div>
 

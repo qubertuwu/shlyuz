@@ -1,39 +1,19 @@
 @import "tailwindcss";
 
-@font-face {
-  font-family: "Geist";
-  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
+:root,
+html {
+  color-scheme: dark;
+  background-color: #0A0A0C;
+  color: #F4F4F6;
 }
-@font-face {
-  font-family: "Geist";
-  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-Medium.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist";
-  src: url("../node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.woff2") format("woff2");
-  font-weight: 600;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist Mono";
-  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Regular.woff2") format("woff2");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Geist Mono";
-  src: url("../node_modules/geist/dist/fonts/geist-mono/GeistMono-Medium.woff2") format("woff2");
-  font-weight: 500;
-  font-style: normal;
-  font-display: swap;
+
+body {
+  color-scheme: dark;
+  background-color: #0A0A0C;
+  color: #F4F4F6;
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 .shluz-app {
@@ -52,16 +32,17 @@
   --err: #F87171;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 
+  color-scheme: dark;
   background-color: var(--bg);
   color: var(--text);
-  font-family: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   height: 100vh;
   overflow: hidden;
   border: 1px solid var(--line);
 }
 
 .font-mono-tech {
-  font-family: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -70,11 +51,29 @@
   border: 1px solid var(--line);
   border-radius: 14px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045), 0 18px 36px -24px rgba(0, 0, 0, 0.75);
+  transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+
+/* Explicit dark dividers (prevents Tailwind v4 currentColor light divider regression in WebKit2) */
+.divide-graphite > * + * {
+  border-top: 1px solid #23232A;
+}
+
+tbody tr {
+  border-color: #23232A;
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #131317;
+  color: #F4F4F6;
+  border-color: #23232A;
 }
 
 .btn-tactile {
   border-radius: 10px;
-  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), opacity 140ms var(--ease-out);
+  transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), opacity 140ms var(--ease-out);
 }
 .btn-tactile:active:not(:disabled) {
   transform: scale(0.98);
@@ -82,6 +81,7 @@
 .btn-tactile:focus-visible,
 button:focus-visible,
 input:focus-visible,
+textarea:focus-visible,
 select:focus-visible {
   outline: 2px solid var(--silver);
   outline-offset: 2px;
@@ -187,14 +187,18 @@ select:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .flap-char,
   .flap-char.is-flipping,
   .dot-live,
   .orb-spinner,
+  .skeleton-box,
   .skeleton-box::after {
     animation: none !important;
+    animation-duration: 0s !important;
   }
   .btn-tactile,
-  .power-orb {
-    transition-duration: 75ms !important;
+  .power-orb,
+  .card-mono {
+    transition-duration: 0.01ms !important;
   }
 }

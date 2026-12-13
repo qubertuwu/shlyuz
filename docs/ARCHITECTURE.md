@@ -1,59 +1,58 @@
-<p align="right">
-  <strong>Русский</strong> · <a href="ARCHITECTURE.en.md">English</a> · <a href="../README.md">README</a>
-</p>
-
-# Архитектура «Шлюз» (`shlyuz`)
+# Архитектура Shluz
 
 <p align="center">
-  <img src="assets/architecture-ru.svg" width="100%" alt="Четырёхслойная архитектура Шлюз" />
+  <img src="assets/architecture-ru.svg" alt="Архитектура Shluz" width="100%" />
 </p>
 
-## 1. Модули и ответственность
+## 1. Обзор четырёх слоёв
 
-| Модуль | Роль | Ключевые механизмы |
+**Shluz** построен по принципу жёсткого разделения ответственности и работает без Electron и без тяжёлых фреймворков:
+
+| Слой | Файлы | Роль |
 |---|---|---|
-| `app/window.py` | Нативный контейнер окна | На Linux — `PyGObject` (`Gtk 3 + WebKit2 4.1`, `1120×720`, min `900×600`), на Windows — `pywebview` (WebView2) или `Edge --app`. При закрытии окна гарантированно вызывает `action_stop()`. |
-| `app/server.py` | Локальный HTTP + SSE сервер | `ThreadingHTTPServer` на `127.0.0.1:0` (случайный порт). Сессионный токен (`secrets.token_urlsafe(24)`), внедрение `<meta name="shlyuz-token">` в `index.html`, сериализация мутирующих операций через `_op_lock`. |
-| `app/ui/` | Веб-интерфейс | React 19, TypeScript, Tailwind CSS v4, `motion`, `@phosphor-icons/react`, встроенные `Geist` и `Geist Mono`. Работает без внешних CDN. |
-| `warp/run.py` | Контроллер туннелей | Классы `Rotator` и `ProcessManager`, генерация конфига `sing-box`, проверка квоты `test_quota()`, очистка `state.free-limit` в `drafts.sqlite`. |
-| `warp/scripts/` | Вспомогательные утилиты | Read-only экстрактор VLESS/Reality профилей, сканер зарубежных WARP-хопов (`refresh_hops.py`), локальные релеи (`warp_relay.py`, `api_relay.py`). |
+| **1. Desktop Shell & UI** | `app/window.py`, `app/ui/dist/` | Нативное окно без рамок (Linux: `GTK3 + WebKit2 4.1`, системный трей `AyatanaAppIndicator3`; Windows 64/32-bit: `WebView2` / `pywebview`). Интерфейс на React 19 + Tailwind CSS v4 + локальные шрифты Inter и JetBrains Mono + Motion. |
+| **2. Локальный API-мост** | `app/server.py` | Многопоточный `ThreadingHTTPServer` на стандартной библиотеке Python. Слушает **только** `127.0.0.1` на случайном свободном порту. Генерирует одноразовый Bearer-токен (`secrets.token_urlsafe(24)`), внедряемый в `<meta name="shluz-token">`. |
+| **3. Ядро ротации и подписок** | `warp/run.py`, `warp/scripts/subscriptions.py`, `warp/scripts/health_check.py`, `warp/scripts/profile_store.py`, `warp/scripts/paths.py` | Управляет жизненным циклом дочерних процессов (`ProcessManager`), хранит подписки, кэш проверок и настройки в XDG-каталоге (`SHLUZ_DATA_DIR` / `XDG_DATA_HOME` / `XDG_CONFIG_HOME`), выполняет параллельную проверку узлов и пробу квоты `opencode-cli`. |
+| **4. Сетевые движки** | `warp/bin/sing-box`, `warp/bin/usque`, `warp/scripts/warp_relay.py`, `warp/scripts/api_relay.py` | Внешние независимые бинарники (`sing-box` для смешанного прокси `:10808`, локального **Core API** `:9091` и опционального `TUN`; `usque` для Cloudflare WARP MASQUE через зарубежные хопы). |
 
----
+## 2. Хранилище данных и безопасность
 
-## 2. Конечный автомат состояний
+- **Записываемые данные**: все изменяемые файлы (настройки, подписки, кэш задержек, логи, учёт PID, временные конфиги) хранятся в каталоге пользователя (`$SHLUZ_DATA_DIR`, по умолчанию `$XDG_DATA_HOME/shluz` или `~/.local/share/shluz` и `$XDG_CONFIG_HOME/shluz`), что позволяет устанавливать само приложение в системные каталоги `/usr/lib/shluz` в режиме read-only.
+- **Изоляция API**: сервер привязан исключительно к `127.0.0.1`. Каждый запрос `/api/*` требует `Authorization: Bearer <token>` (или `?token=` для `EventSource` на `/api/events`).
+- **Безопасность процессов**: `ProcessManager` ведёт точный учёт собственных PID и завершает только дочерние процессы Shluz, никогда не затрагивая сторонние VPN-клиенты или системные сервисы.
+- **Нет утечки трафика**: в режиме Proxy по умолчанию проксируется только OpenCode (через `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` и `--proxy-server`), права `root` не требуются.
 
-```text
-idle ──(rotate / start)──▶ connecting ──(proxy/TUN up)──▶ rotating (1..max_tries)
-  ▲                                                             │
-  │                                               ┌─────────────┴─────────────┐
-  │                                               ▼                           ▼
-(stop)                                       connected                 quota-exhausted
-  │                                               │                           │
-  └─────────────────────(error / stop)────────────┴───────(check / 429)───────┘
-```
+## 3. Подписки и проверка работоспособности узлов
 
-- **`idle`**: дочерние процессы остановлены, локальные порты `10808`/`9091` свободны.
-- **`connecting`**: запуск `sing-box` (и `usque` + `warp_relay` в режиме WARP), ожидание готовности TCP-портов.
-- **`rotating`**: перебор кандидатов с обновлением счётчика `attempt.current / attempt.max` в реальном времени по SSE.
-- **`connected`**: выходной IP вне исключённых стран и подтверждён реальной пробой квоты `200 OK`.
-- **`quota-exhausted`**: `opencode-cli` вернул лимит (`429 / free-limit`), доступна очистка флага и немедленная ротация.
-- **`error`**: занятый порт, отсутствие бинарников или исчерпание всех кандидатов — возвращается текстовая причина без падения процесса.
+1. **Импорт (`warp/scripts/subscriptions.py`)**: поддерживает HTTP/HTTPS URL и ручной импорт текста в форматах Base64 (включая url-safe без padding), списки URI (`vless://`, `trojan://`, `ss://`, `hy2://`), YAML и JSON.
+2. **Дедупликация и фильтрация**: узлы дедуплицируются по endpoint, тегируются по источнику и стране (ISO), а исключённые страны (`excluded_countries`) отфильтровываются при автоматическом выборе.
+3. **Проверка узлов (`warp/scripts/health_check.py`)**: параллельный замер доступности и задержки (ms) с сохранением результатов в кэш и мгновенной трансляцией через SSE-события `nodes` и `subscriptions`.
+4. **Core API (`127.0.0.1:9091`)**: используется `sing-box` для мгновенного переключения активного узла и потоковой телеметрии трафика (`/api/metrics`).
 
----
+## 4. Путь трафика и цикл ротации
 
-## 3. Протокол Server-Sent Events (`/api/events`)
+<p align="center">
+  <img src="assets/traffic-flow-ru.svg" alt="Путь трафика Shluz" width="100%" />
+</p>
 
-Клиент подписывается на `GET /api/events?token=<bearer>`. Сервер отправляет три типа фреймов:
+<p align="center">
+  <img src="assets/rotation-cycle-ru.svg" alt="Цикл ротации Shluz" width="100%" />
+</p>
 
-1. `event: state` — полный JSON-снимок `AppState` сразу при подключении и при каждом переходе конечного автомата или шаге ротации.
-2. `event: log` — структурированная запись `{ ts, tag, text, tone }` из перехватчика `core.log()`, с очисткой эмодзи-глифов.
-3. `: ping` — комментарий keepalive каждые 15 секунд для поддержания соединения.
+## 5. REST API и SSE-события
 
----
-
-## 4. Модель безопасности и изоляции
-
-1. **Поверхность атаки**: локальный сервер не принимает соединений извне (`127.0.0.1`) и отклоняет запросы без `Authorization: Bearer <token>` кодом `401 Unauthorized`.
-2. **Изоляция процессов**: `ProcessManager` запускает дочерние процессы в собственных группах и сохраняет их PID в `warp/logs/pids.json`. При остановке сигнал `SIGTERM` отправляется только этим группам, сторонние VPN-демоны не затрагиваются.
-3. **Read-only чтение профилей**: локальная SQLite-база VLESS-профилей открывается исключительно на чтение; исходные профили пользователя не изменяются.
-4. **Границы привилегий**: по умолчанию используется zero-root прокси `127.0.0.1:10808`. В режиме `--tun` (`pkexec` / `sudo -E`) десктоп-клиент запускается от имени исходного пользователя (`SUDO_USER`) с восстановлением `WAYLAND_DISPLAY`/`DISPLAY`/`XDG_RUNTIME_DIR`, а создаваемые логи и конфиги возвращаются во владение пользователя через `os.chown`.
+| Метод | Эндпоинт | Назначение |
+|---|---|---|
+| `GET` | `/api/state` | Текущее состояние туннеля, режим, квота, порты (`proxy_port`, `core_api_port`), настройки и пути |
+| `GET` | `/api/metrics` | Скорость загрузки/отдачи, пинг, объём сессии и история точек графика |
+| `GET` | `/api/nodes` | Список всех узлов из подписок и локальной базы с результатами health-check и флагами избранного |
+| `GET` | `/api/subscriptions` | Список подписок, статистика живых узлов и квота трафика |
+| `POST` | `/api/subscriptions` | Добавление подписки по URL или ручному содержимому (`raw_content`) |
+| `PATCH` / `DELETE` | `/api/subscriptions/<id>` | Включение/выключение, переименование или удаление подписки |
+| `POST` | `/api/subscriptions/<id>/refresh` | Обновление выбранной подписки (`/refresh-all` — всех подписок) |
+| `POST` | `/api/nodes/check` | Параллельная проверка работоспособности всех узлов, подписки или выбранных тегов |
+| `POST` | `/api/nodes/connect-fastest` | Подключение к быстрейшему живому узлу с учётом исключённых стран |
+| `POST` | `/api/nodes/<tag>/favorite` | Добавление/снятие узла из избранного |
+| `GET` / `POST` | `/api/backup/export` · `/api/backup/import` | Экспорт и восстановление настроек, подписок и избранного в JSON |
+| `POST` | `/api/rotate` · `/api/check` · `/api/mode` · `/api/stop` | Управление ротацией, проверкой квоты, режимами (`auto`/`warp`/`vless`, `tun`) и остановкой |
+| `GET` | `/api/events` | SSE-поток событий (`state`, `metrics`, `log`, `nodes`, `subscriptions`) |

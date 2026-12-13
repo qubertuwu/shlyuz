@@ -1,14 +1,13 @@
 # Maintainer: qubertuwu <qubertuwu@users.noreply.github.com>
 pkgname=shluz
-pkgver=2.0.0
+pkgver=2.1.0
 pkgrel=1
-pkgdesc="Shluz — Native desktop tunnel controller for OpenCode (Cloudflare WARP & VLESS/Reality)"
-arch=('x86_64')
-url="https://github.com/qubertuwu/shlyuz"
+pkgdesc="Shluz — Native desktop VPN & subscription controller for OpenCode (64/32-bit)"
+arch=('any')
 license=('MIT')
 depends=('python' 'python-gobject' 'webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'curl')
 optdepends=(
-  'polkit: TUN-изоляция (sb-ocwarp) через pkexec'
+  'polkit: TUN-изоляция через pkexec'
   'libnotify: системные уведомления'
 )
 source=()
@@ -28,12 +27,9 @@ package() {
          "$pkgdir/usr/lib/shluz/warp/bin/"*
   cp -a "$src/scripts" "$pkgdir/usr/lib/shluz/"
   install -Dm755 "$src/shluz.sh" "$pkgdir/usr/lib/shluz/shluz.sh"
-  install -Dm755 "$src/opencode-warp.sh" "$pkgdir/usr/lib/shluz/opencode-warp.sh"
   install -Dm755 "$src/stop-warp.sh" "$pkgdir/usr/lib/shluz/stop-warp.sh"
 
   ln -sf /usr/lib/shluz/shluz.sh "$pkgdir/usr/bin/shluz"
-  ln -sf /usr/lib/shluz/opencode-warp.sh "$pkgdir/usr/bin/opencode-warp"
-  ln -sf /usr/lib/shluz/stop-warp.sh "$pkgdir/usr/bin/stop-opencode-warp"
 
   install -Dm644 "$src/app/icon.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/shluz.svg"
   install -Dm644 "$src/app/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/shluz.png"
@@ -43,7 +39,7 @@ package() {
 [Desktop Entry]
 Name=Shluz
 GenericName=OpenCode Tunnel Controller
-Comment=WARP and VLESS/Reality tunnel controller for OpenCode
+Comment=WARP, VLESS/Reality & subscription manager for OpenCode
 Exec=/usr/bin/shluz
 Icon=shluz
 Terminal=false

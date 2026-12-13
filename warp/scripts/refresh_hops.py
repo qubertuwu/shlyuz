@@ -18,7 +18,14 @@ import ssl
 import struct
 import sys
 import time
+from typing import Iterable
 import urllib.request
+
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import paths  # noqa: E402
 
 PRIMARY_FEEDS: tuple[tuple[str, str], ...] = (
     ("http", "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000&country=all&ssl=yes"),
@@ -172,8 +179,17 @@ def open_tunnel(scheme: str, px_host: str, px_port: int, dst_host: str, dst_port
     raise OSError(f"unsupported scheme: {scheme}")
 
 
-def probe_proxy(item: tuple[str, str, int], timeout: float) -> tuple[float, str, str, str, str] | None:
+def probe_proxy(
+    item: tuple[str, str, int],
+    timeout: float,
+    excluded_locs: Iterable[str] | None = None,
+) -> tuple[float, str, str, str, str] | None:
     scheme, host, port = item
+    excluded_set = (
+        {str(c).strip().upper() for c in excluded_locs if str(c).strip()} | {"T1"}
+        if excluded_locs is not None
+        else EXCLUDED_LOCS
+    )
     start = time.monotonic()
     tun_b = None
     try:
@@ -206,7 +222,7 @@ def probe_proxy(item: tuple[str, str, int], timeout: float) -> tuple[float, str,
         if not loc_m:
             return None
         loc = loc_m.group(1).strip().upper()
-        if not loc or loc in EXCLUDED_LOCS:
+        if not loc or loc in excluded_set:
             return None
         colo = colo_m.group(1).strip().upper() if colo_m else loc
     except Exception:
@@ -257,22 +273,20 @@ def select_diverse(results: list[tuple[float, str, str, str, str]], target: int,
     return selected, len(used_colos), used_locs
 
 
-def write_hops(out_path: Path, selected: list[tuple[float, str, str, str, str]]) -> None:
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+def write_hops(out_path: Path, selected: list[tuple[float, str, str, str, str]], excluded_locs: Iterable[str] | None = None) -> None:
+    excl_str = "/".join(sorted(excluded_locs)) if excluded_locs else "RU/BY/T1/CN/IR/SY"
     header = [
         "# Auto-generated foreign WARP transport hops (HTTP / SOCKS5 -> 162.159.198.2:443)",
-        "# Updated by refresh_hops.py (non-RU/BY/T1/CN/IR/SY, verified CONNECT + Cloudflare trace)",
+        f"# Updated by refresh_hops.py (non-{excl_str}, verified CONNECT + Cloudflare trace)",
         "",
     ]
     lines = header + [row[4] for row in selected]
     content = "\n".join(lines) + "\n"
-    tmp_path = out_path.with_suffix(".tmp")
-    tmp_path.write_text(content, encoding="utf-8")
-    tmp_path.replace(out_path)
+    paths.atomic_write_text(out_path, content)
 
 
 def main() -> int:
-    default_out = Path(__file__).resolve().parent.parent / "configs" / "hops.txt"
+    default_out = paths.build_paths()["HOPS_FILE"]
     parser = argparse.ArgumentParser(description="Refresh foreign WARP hops")
     parser.add_argument("--out", type=Path, default=default_out)
     parser.add_argument("--target", type=int, default=30)
@@ -282,7 +296,10 @@ def main() -> int:
     parser.add_argument("--max-seconds", type=float, default=35.0)
     parser.add_argument("--max-per-colo", type=int, default=3)
     parser.add_argument("--min-keep", type=int, default=3)
+    parser.add_argument("--exclude", type=str, default=",".join(sorted(EXCLUDED_LOCS)))
     args = parser.parse_args()
+
+    excluded_locs = {c.strip().upper() for c in args.exclude.split(",") if c.strip()} | {"T1"}
 
     candidates = collect_candidates()
     total_fetched = len(candidates)
@@ -296,7 +313,7 @@ def main() -> int:
     if to_test:
         pool = ThreadPoolExecutor(max_workers=args.workers)
         try:
-            pending = {pool.submit(probe_proxy, item, args.timeout) for item in to_test}
+            pending = {pool.submit(probe_proxy, item, args.timeout, excluded_locs) for item in to_test}
             while pending:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or len(verified) >= early_stop:
@@ -324,7 +341,7 @@ def main() -> int:
         )
         return 1
 
-    write_hops(args.out, selected)
+    write_hops(args.out, selected, excluded_locs)
     locs_str = ", ".join(locs) if locs else "none"
     print(
         f"Fetched {total_fetched} candidates, tested {tested}, saved {len(selected)} hops across {colo_count} colos ({locs_str})"

@@ -1,69 +1,73 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1280" height="314" viewBox="0 0 1280 314" role="img" aria-label="ПУТЬ СЕТЕВОГО ТРАФИКА И ПРОВЕРКА КВОТЫ">
   <title>ПУТЬ СЕТЕВОГО ТРАФИКА И ПРОВЕРКА КВОТЫ</title>
   <defs>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#262A2F" stroke-width="0.6" stroke-opacity="0.35"/>
+    <pattern id="dotgrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.85" fill="#32323C" fill-opacity="0.45"/>
     </pattern>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E0A458"/>
+    <linearGradient id="top-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.045"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <marker id="arr-silver" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#C8C8D2"/>
     </marker>
     <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8A9099"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#848492"/>
     </marker>
     <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6DBE8C"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#4ADE80"/>
     </marker>
     <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E06C5F"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#F87171"/>
     </marker>
   </defs>
-  <rect width="1280" height="314" rx="16" fill="#0E0F11"/>
-  <rect width="1280" height="314" rx="16" fill="url(#grid)"/>
-  <rect x="0.5" y="0.5" width="1279" height="313" rx="15.5" fill="none" stroke="#262A2F"/>
+  <rect width="1280" height="314" rx="18" fill="#0A0A0C"/>
+  <rect width="1280" height="314" rx="18" fill="url(#dotgrid)"/>
+  <rect x="0.5" y="0.5" width="1279" height="313" rx="17.5" fill="none" stroke="#23232A"/>
 
-  <text x="40" y="42" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" letter-spacing="1.2">ПУТЬ СЕТЕВОГО ТРАФИКА И ПРОВЕРКА КВОТЫ</text>
-  <text x="40" y="66" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="16.5" font-weight="600">Другие приложения и системные VPN работают в обход Шлюза</text>
+  <text x="40" y="42" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" letter-spacing="1.2">ПУТЬ СЕТЕВОГО ТРАФИКА И ПРОВЕРКА КВОТЫ</text>
+  <text x="40" y="66" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="16.5" font-weight="600">Остальные приложения и системные VPN работают в обход Shluz без конфликтов</text>
 
   <!-- Node 1 -->
-  <rect x="40" y="114" width="186" height="74" rx="12" fill="#15171A" stroke="#262A2F"/>
-  <text x="60" y="144" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15" font-weight="700">OpenCode</text>
-  <text x="60" y="167" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Desktop / CLI</text>
+  <rect x="40" y="114" width="186" height="74" rx="12" fill="#131317" stroke="#23232A"/>
+  <text x="60" y="144" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15" font-weight="700">OpenCode</text>
+  <text x="60" y="167" fill="#848492" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Desktop / CLI</text>
 
-  <line x1="226" y1="151" x2="286" y2="151" stroke="#E0A458" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <line x1="226" y1="151" x2="286" y2="151" stroke="#C8C8D2" stroke-width="1.8" marker-end="url(#arr-silver)"/>
 
   <!-- Node 2 -->
-  <rect x="292" y="114" width="214" height="74" rx="12" fill="#15171A" stroke="#262A2F"/>
-  <text x="312" y="144" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15" font-weight="700">sing-box</text>
-  <text x="312" y="167" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Proxy :10808 | TUN</text>
+  <rect x="292" y="114" width="214" height="74" rx="12" fill="#131317" stroke="#32323C"/>
+  <text x="312" y="144" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15" font-weight="700">sing-box</text>
+  <text x="312" y="167" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Proxy :10808 | TUN</text>
 
   <!-- Fork lines -->
-  <path d="M 506 138 C 546 138, 546 112, 588 112" fill="none" stroke="#E0A458" stroke-width="2" marker-end="url(#arr-amber)"/>
-  <path d="M 506 164 C 546 164, 546 196, 588 196" fill="none" stroke="#E0A458" stroke-width="2" marker-end="url(#arr-amber)"/>
+  <path d="M 506 138 C 546 138, 546 112, 588 112" fill="none" stroke="#C8C8D2" stroke-width="1.8" marker-end="url(#arr-silver)"/>
+  <path d="M 506 164 C 546 164, 546 196, 588 196" fill="none" stroke="#C8C8D2" stroke-width="1.8" marker-end="url(#arr-silver)"/>
 
   <!-- Node 3a: WARP -->
-  <rect x="594" y="80" width="246" height="62" rx="12" fill="#15171A" stroke="#E0A458" stroke-opacity="0.65"/>
-  <text x="614" y="106" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">WARP (usque)</text>
-  <text x="614" y="126" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">hops.txt → IPv6 /64</text>
+  <rect x="594" y="80" width="246" height="62" rx="12" fill="#131317" stroke="#32323C"/>
+  <text x="614" y="106" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">WARP (usque)</text>
+  <text x="614" y="126" fill="#848492" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">hops.txt → IPv6 /64</text>
 
   <!-- Node 3b: VLESS -->
-  <rect x="594" y="164" width="246" height="62" rx="12" fill="#15171A" stroke="#E0A458" stroke-opacity="0.65"/>
-  <text x="614" y="190" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">VLESS / Reality</text>
-  <text x="614" y="210" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Clash API :9091 sweep</text>
+  <rect x="594" y="164" width="246" height="62" rx="12" fill="#131317" stroke="#32323C"/>
+  <text x="614" y="190" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="14" font-weight="700">VLESS / Reality</text>
+  <text x="614" y="210" fill="#848492" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">Core API :9091 + Подписки</text>
 
   <!-- Merge lines -->
-  <path d="M 840 112 C 880 112, 880 138, 922 138" fill="none" stroke="#6DBE8C" stroke-width="2" marker-end="url(#arr-ok)"/>
-  <path d="M 840 196 C 880 196, 880 164, 922 164" fill="none" stroke="#6DBE8C" stroke-width="2" marker-end="url(#arr-ok)"/>
+  <path d="M 840 112 C 880 112, 880 138, 922 138" fill="none" stroke="#4ADE80" stroke-width="1.8" marker-end="url(#arr-ok)"/>
+  <path d="M 840 196 C 880 196, 880 164, 922 164" fill="none" stroke="#4ADE80" stroke-width="1.8" marker-end="url(#arr-ok)"/>
 
   <!-- Node 4: opencode.ai -->
-  <rect x="928" y="114" width="312" height="74" rx="12" fill="#15171A" stroke="#6DBE8C" stroke-opacity="0.6"/>
-  <text x="950" y="144" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15" font-weight="700">opencode.ai</text>
-  <text x="950" y="167" fill="#6DBE8C" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Zen API · модели</text>
+  <rect x="928" y="114" width="312" height="74" rx="12" fill="#131317" stroke="#4ADE80" stroke-opacity="0.55"/>
+  <text x="950" y="144" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15" font-weight="700">opencode.ai</text>
+  <text x="950" y="167" fill="#4ADE80" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12">Zen API · модели</text>
 
   <!-- Bottom quota verification bar -->
-  <rect x="40" y="246" width="1200" height="44" rx="10" fill="#15171A" stroke="#262A2F"/>
-  <circle cx="64" cy="268" r="4" fill="#E0A458"/>
-  <text x="78" y="272" fill="#E6E8EA" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">Проба квоты: opencode-cli --standalone</text>
-  <text x="535" y="272" fill="#6DBE8C" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">200 OK · туннель готов</text>
-  <text x="800" y="272" fill="#E06C5F" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">429 / free-limit → очистка SQLite + ротация</text>
+  <rect x="40" y="246" width="1200" height="44" rx="10" fill="#131317" stroke="#23232A"/>
+  <circle cx="64" cy="268" r="4" fill="#F4F4F6"/>
+  <text x="78" y="272" fill="#F4F4F6" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">Проба квоты: opencode-cli --standalone</text>
+  <text x="535" y="272" fill="#4ADE80" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">200 OK · туннель готов</text>
+  <text x="800" y="272" fill="#F87171" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5">429 / free-limit → сброс SQLite + ротация</text>
 
 </svg>

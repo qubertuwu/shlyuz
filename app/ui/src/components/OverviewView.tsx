@@ -1,11 +1,16 @@
 import {
   ArrowsClockwise,
+  Check,
   CheckCircle,
+  Copy,
+  Lightning,
   Power,
   ShieldCheck,
+  Star,
   WarningCircle,
 } from "@phosphor-icons/react";
 import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
 import type { AppState, LogEntry, MetricsPayload, NodesResponse } from "../api";
 import { SplitFlapIP } from "./SplitFlapIP";
 import { TrafficChart } from "./TrafficChart";
@@ -20,6 +25,7 @@ interface OverviewViewProps {
   onTogglePower: () => void;
   onRotate: () => void;
   onSelectNode: (tag: string) => void;
+  onConnectFastest: () => void;
   onCheckQuota: () => void;
   onRestart: () => void;
   onModeChange: (mode: "auto" | "warp" | "vless") => void;
@@ -46,6 +52,7 @@ export function OverviewView({
   onTogglePower,
   onRotate,
   onSelectNode,
+  onConnectFastest,
   onCheckQuota,
   onRestart,
   onModeChange,
@@ -54,6 +61,8 @@ export function OverviewView({
   onOpenNodes,
   onOpenLogs,
 }: OverviewViewProps) {
+  const [copiedProxy, setCopiedProxy] = useState(false);
+
   const isIdle = state.status === "idle";
   const isRot = state.status === "rotating" || state.status === "connecting";
   const isLimit = state.status === "quota-exhausted";
@@ -73,24 +82,46 @@ export function OverviewView({
             ? "Ошибка туннеля"
             : "Защищённое соединение";
 
-  const quickNodes = (nodes?.nodes ?? []).filter((n) => n.live).slice(0, 4);
+  const liveNodes = (nodes?.nodes ?? []).filter((n) => n.live);
+  const quickNodes = [...liveNodes]
+    .sort((a, b) => {
+      if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+      const la = a.latency > 0 ? a.latency : 99999;
+      const lb = b.latency > 0 ? b.latency : 99999;
+      return la - lb;
+    })
+    .slice(0, 4);
+
+  const handleCopyProxy = () => {
+    const proxyUrl = `http://127.0.0.1:${state.proxy_port}`;
+    const cmd = `export HTTP_PROXY=${proxyUrl} HTTPS_PROXY=${proxyUrl} ALL_PROXY=socks5h://127.0.0.1:${state.proxy_port}`;
+    navigator.clipboard?.writeText(cmd).catch(() => {});
+    setCopiedProxy(true);
+    setTimeout(() => setCopiedProxy(false), 1400);
+  };
 
   return (
     <div className="p-4 sm:p-5 space-y-4 max-w-[1160px]">
-      {isErr && state.error && (
-        <div
-          className="px-4 py-2.5 rounded-[10px] border text-xs flex items-center gap-2.5"
-          style={{
-            borderColor: "rgba(248, 113, 113, 0.35)",
-            backgroundColor: "rgba(248, 113, 113, 0.08)",
-            color: "var(--err)",
-          }}
-          role="alert"
-        >
-          <WarningCircle size={16} weight="bold" className="shrink-0" />
-          <span>{state.error}</span>
-        </div>
-      )}
+      <AnimatePresence>
+        {isErr && state.error && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
+            className="px-4 py-2.5 rounded-[10px] border text-xs flex items-center gap-2.5"
+            style={{
+              borderColor: "rgba(248, 113, 113, 0.35)",
+              backgroundColor: "rgba(248, 113, 113, 0.08)",
+              color: "var(--err)",
+            }}
+            role="alert"
+          >
+            <WarningCircle size={16} weight="bold" className="shrink-0" />
+            <span>{state.error}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Hero VPN Connection Card */}
       <section className="card-mono p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -100,8 +131,8 @@ export function OverviewView({
             type="button"
             disabled={state.busy}
             onClick={onTogglePower}
-            title={isIdle ? "Подключить Shluz (R)" : "Отключить туннель (Q)"}
-            aria-label={isIdle ? "Подключить Shluz" : "Отключить туннель"}
+            title={isIdle || isErr ? "Подключить Shluz (R)" : "Отключить туннель (Q)"}
+            aria-label={isIdle || isErr ? "Подключить Shluz" : "Отключить туннель"}
             className={`power-orb relative w-[86px] h-[86px] rounded-full shrink-0 flex items-center justify-center cursor-pointer disabled:opacity-70 ${
               isConn ? "is-connected" : ""
             }`}
@@ -141,7 +172,7 @@ export function OverviewView({
               <span className="text-xs font-medium tracking-wide uppercase" style={{ color: statusColor }}>
                 {statusLabel}
               </span>
-              {!isIdle && (
+              {!isIdle && !isErr && (
                 <span className="text-xs font-mono-tech" style={{ color: "var(--faint)" }}>
                   · {fmtUptime(uptimeSec)}
                 </span>
@@ -149,7 +180,9 @@ export function OverviewView({
             </div>
 
             {state.status === "connecting" ? (
-              <div className="py-1"><div className="skeleton-box h-8 w-64" /></div>
+              <div className="py-1">
+                <div className="skeleton-box h-8 w-64" />
+              </div>
             ) : (
               <SplitFlapIP value={state.exit?.ip || "Нет активного выхода"} />
             )}
@@ -168,8 +201,9 @@ export function OverviewView({
                 {state.active_mode.toUpperCase()} · {state.use_tun ? "TUN" : `:${state.proxy_port}`}
               </span>
               {state.exit?.via && (
-                <span className="truncate max-w-[260px]" style={{ color: "var(--muted)" }}>
-                  {state.exit.via}{state.exit.label && state.exit.label !== state.exit.via ? ` · ${state.exit.label}` : ""}
+                <span className="truncate max-w-[240px]" style={{ color: "var(--muted)" }}>
+                  {state.exit.via}
+                  {state.exit.label && state.exit.label !== state.exit.via ? ` · ${state.exit.label}` : ""}
                 </span>
               )}
             </div>
@@ -187,7 +221,7 @@ export function OverviewView({
           >
             <span className="flex items-center gap-2">
               <ArrowsClockwise size={15} weight="bold" />
-              <span>{isIdle ? "Подключить" : "Сменить IP"}</span>
+              <span>{isIdle || isErr ? "Подключить" : "Сменить IP"}</span>
             </span>
             <kbd className="keycap font-mono-tech">R</kbd>
           </button>
@@ -216,6 +250,32 @@ export function OverviewView({
             >
               <span>Рестарт</span>
               <kbd className="keycap font-mono-tech" style={{ color: "var(--muted)" }}>X</kbd>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={state.busy || liveNodes.length === 0}
+              onClick={onConnectFastest}
+              title="Подключить быстрейший узел"
+              className="btn-tactile flex-1 px-3 py-1.5 text-xs font-medium border flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 hover:bg-[#1B1B21]"
+              style={{ backgroundColor: "var(--bg)", borderColor: "var(--line)", color: "var(--silver)" }}
+            >
+              <Lightning size={13} weight="bold" />
+              <span>Быстрейший узел</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCopyProxy}
+              title="Копировать HTTP_PROXY для терминала"
+              aria-label="Копировать HTTP_PROXY"
+              className="btn-tactile px-2.5 py-1.5 text-xs font-medium border flex items-center gap-1.5 cursor-pointer hover:bg-[#1B1B21]"
+              style={{ backgroundColor: "var(--bg)", borderColor: "var(--line)", color: copiedProxy ? "var(--ok)" : "var(--silver)" }}
+            >
+              {copiedProxy ? <Check size={13} weight="bold" /> : <Copy size={13} />}
+              <span>{copiedProxy ? "Скопировано" : "Proxy"}</span>
             </button>
           </div>
         </div>
@@ -276,7 +336,7 @@ export function OverviewView({
                   {active && (
                     <motion.span
                       layoutId="shluz-mode-pill"
-                      transition={{ type: "spring", stiffness: 120, damping: 22 }}
+                      transition={{ type: "spring", stiffness: 260, damping: 28 }}
                       className="absolute inset-0 rounded-[7px] -z-10 border"
                       style={{ backgroundColor: "var(--raised)", borderColor: "var(--line-strong)" }}
                     />
@@ -313,7 +373,7 @@ export function OverviewView({
             {quickNodes.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {quickNodes.map((n) => {
-                  const isCurrent = state.active_mode === "vless" && state.exit?.via === n.tag;
+                  const isCurrent = state.active_mode === "vless" && (state.active_tag === n.tag || state.exit?.via === n.tag);
                   return (
                     <button
                       key={n.tag}
@@ -327,7 +387,11 @@ export function OverviewView({
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 text-xs font-medium truncate" style={{ color: "var(--text)" }}>
-                          <span className="font-mono-tech text-[11px] px-1.5 py-0.2 rounded border" style={{ borderColor: "var(--line-strong)", color: "var(--silver)" }}>
+                          {n.favorite && <Star size={11} weight="fill" style={{ color: "var(--text)" }} className="shrink-0" />}
+                          <span
+                            className="font-mono-tech text-[11px] px-1.5 py-0.2 rounded border shrink-0"
+                            style={{ borderColor: "var(--line-strong)", color: "var(--silver)" }}
+                          >
                             {n.country}
                           </span>
                           <span className="truncate">{n.name}</span>
@@ -336,16 +400,23 @@ export function OverviewView({
                           {n.proto}
                         </div>
                       </div>
-                      <span className="text-xs font-mono-tech shrink-0" style={{ color: n.latency < 120 ? "var(--ok)" : "var(--silver)" }}>
-                        {n.latency} ms
+                      <span
+                        className="text-xs font-mono-tech shrink-0"
+                        style={{ color: n.latency > 0 && n.latency < 140 ? "var(--ok)" : "var(--silver)" }}
+                      >
+                        {n.latency > 0 ? `${n.latency} ms` : "—"}
                       </span>
                     </button>
                   );
                 })}
               </div>
             ) : (
-              <div className="text-xs py-4 text-center rounded-[10px] border" style={{ borderColor: "var(--line)", color: "var(--faint)" }}>
-                Откройте вкладку «Серверы» и нажмите «Прозвонить» (`U`), чтобы отобразить быстрые узлы.
+              <div
+                className="text-xs py-4 px-3 text-center rounded-[10px] border flex flex-wrap items-center justify-center gap-1.5"
+                style={{ borderColor: "var(--line)", color: "var(--faint)" }}
+              >
+                <span>Откройте вкладку «Серверы», добавьте подписку или нажмите «Проверить»</span>
+                <kbd className="keycap font-mono-tech" style={{ color: "var(--muted)" }}>U</kbd>
               </div>
             )}
           </div>
@@ -362,8 +433,18 @@ export function OverviewView({
               <span
                 className="text-xs font-mono-tech px-2 py-0.5 rounded border"
                 style={{
-                  color: state.quota.status === "ok" ? "var(--ok)" : state.quota.status === "limit" || state.quota.status === "error" ? "var(--err)" : "var(--muted)",
-                  borderColor: state.quota.status === "ok" ? "rgba(74, 222, 128, 0.3)" : state.quota.status === "limit" ? "rgba(248, 113, 113, 0.35)" : "var(--line)",
+                  color:
+                    state.quota.status === "ok"
+                      ? "var(--ok)"
+                      : state.quota.status === "limit" || state.quota.status === "error"
+                        ? "var(--err)"
+                        : "var(--muted)",
+                  borderColor:
+                    state.quota.status === "ok"
+                      ? "rgba(74, 222, 128, 0.3)"
+                      : state.quota.status === "limit" || state.quota.status === "error"
+                        ? "rgba(248, 113, 113, 0.35)"
+                        : "var(--line)",
                   backgroundColor: "var(--bg)",
                 }}
               >
@@ -372,7 +453,10 @@ export function OverviewView({
             </div>
             <div className="flex items-center justify-between text-xs">
               <span style={{ color: "var(--faint)" }}>Проверка: {state.quota.checked_at || "—"}</span>
-              <span className="font-mono-tech" style={{ color: state.quota.free_limit_flag ? "var(--err)" : "var(--faint)" }}>
+              <span
+                className="font-mono-tech"
+                style={{ color: state.quota.free_limit_flag ? "var(--err)" : "var(--faint)" }}
+              >
                 free-limit: {state.quota.free_limit_flag ? "обнаружен" : "чисто"}
               </span>
             </div>
@@ -381,7 +465,11 @@ export function OverviewView({
                 type="button"
                 onClick={onClearLimit}
                 className="btn-tactile w-full py-1.5 text-xs font-medium border cursor-pointer"
-                style={{ borderColor: "rgba(248, 113, 113, 0.4)", color: "var(--err)", backgroundColor: "rgba(248, 113, 113, 0.08)" }}
+                style={{
+                  borderColor: "rgba(248, 113, 113, 0.4)",
+                  color: "var(--err)",
+                  backgroundColor: "rgba(248, 113, 113, 0.08)",
+                }}
               >
                 Сбросить флаг free-limit
               </button>
@@ -406,13 +494,20 @@ export function OverviewView({
             <ul className="space-y-1.5 text-xs font-mono-tech leading-relaxed overflow-hidden">
               <AnimatePresence initial={false}>
                 {events.slice(0, 6).map((ev, i) => {
-                  const col = ev.tone === "ok" ? "var(--ok)" : ev.tone === "err" ? "var(--err)" : ev.tone === "accent" ? "var(--text)" : "var(--muted)";
+                  const col =
+                    ev.tone === "ok"
+                      ? "var(--ok)"
+                      : ev.tone === "err"
+                        ? "var(--err)"
+                        : ev.tone === "accent"
+                          ? "var(--text)"
+                          : "var(--muted)";
                   return (
                     <motion.li
                       key={`${ev.ts}-${ev.tag}-${i}`}
-                      initial={{ opacity: 0, y: -6 }}
+                      initial={{ opacity: 0, y: -5 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.18 }}
+                      transition={{ duration: 0.16 }}
                       className="flex items-baseline gap-2"
                     >
                       <span style={{ color: "var(--faint)", flexShrink: 0 }}>{ev.ts}</span>

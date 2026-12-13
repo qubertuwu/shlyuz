@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds a valid Debian/Ubuntu .deb package for Shluz using tar + ar
+# Builds an architecture-independent Debian/Ubuntu .deb package (amd64, i386 32-bit, arm64, armhf)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-VERSION="${1:-2.0.0}"
+VERSION="${1:-2.1.0}"
 OUT_DIR="${2:-$ROOT/dist-packages}"
 mkdir -p "$OUT_DIR"
 
@@ -24,12 +24,9 @@ rm -rf "$STAGE/usr/lib/shluz/warp/logs/"*.log "$STAGE/usr/lib/shluz/warp/configs
        "$STAGE/usr/lib/shluz/warp/bin/"*
 cp -a "$ROOT/scripts" "$STAGE/usr/lib/shluz/"
 install -Dm755 "$ROOT/shluz.sh" "$STAGE/usr/lib/shluz/shluz.sh"
-install -Dm755 "$ROOT/opencode-warp.sh" "$STAGE/usr/lib/shluz/opencode-warp.sh"
 install -Dm755 "$ROOT/stop-warp.sh" "$STAGE/usr/lib/shluz/stop-warp.sh"
 
 ln -sf /usr/lib/shluz/shluz.sh "$STAGE/usr/bin/shluz"
-ln -sf /usr/lib/shluz/opencode-warp.sh "$STAGE/usr/bin/opencode-warp"
-ln -sf /usr/lib/shluz/stop-warp.sh "$STAGE/usr/bin/stop-opencode-warp"
 install -Dm644 "$ROOT/app/icon.svg" "$STAGE/usr/share/icons/hicolor/scalable/apps/shluz.svg"
 install -Dm644 "$ROOT/app/icon.png" "$STAGE/usr/share/icons/hicolor/256x256/apps/shluz.png"
 install -Dm644 "$ROOT/LICENSE" "$STAGE/usr/share/doc/shluz/copyright"
@@ -38,7 +35,7 @@ cat > "$STAGE/usr/share/applications/shluz.desktop" <<'EOF'
 [Desktop Entry]
 Name=Shluz
 GenericName=OpenCode Tunnel Controller
-Comment=WARP and VLESS/Reality tunnel controller for OpenCode
+Comment=WARP, VLESS/Reality & subscription manager for OpenCode
 Exec=/usr/bin/shluz
 Icon=shluz
 Terminal=false
@@ -54,22 +51,22 @@ Package: shluz
 Version: $VERSION
 Section: net
 Priority: optional
-Architecture: amd64
+Architecture: all
 Installed-Size: $INSTALLED_SIZE
 Depends: python3 (>= 3.10), python3-gi, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0, curl
 Recommends: gir1.2-ayatanaappindicator3-0.1, libnotify-bin
 Maintainer: qubertuwu <qubertuwu@users.noreply.github.com>
-Homepage: https://github.com/qubertuwu/shlyuz
-Description: Shluz — Native OpenCode WARP & VLESS/Reality desktop tunnel client
+Description: Shluz — Native OpenCode VPN & subscription desktop client (64/32-bit)
  Lightweight monochrome desktop VPN client for OpenCode with system tray,
- live traffic graph, WARP IPv6 /64 rotation, and VLESS/Reality support.
+ subscriptions, node health checks, live traffic graph, WARP IPv6 /64 rotation,
+ and VLESS/Reality support. Works on 64-bit and 32-bit Linux architectures.
 EOF
 
 echo "2.0" > "$WORK/debian-binary"
 tar -czf "$WORK/control.tar.gz" -C "$CTRL" .
 tar -czf "$WORK/data.tar.gz" -C "$STAGE" .
 
-OUT_DEB="$OUT_DIR/shluz_${VERSION}_amd64.deb"
+OUT_DEB="$OUT_DIR/shluz_${VERSION}_all.deb"
 rm -f "$OUT_DEB"
 (cd "$WORK" && ar rcs "$OUT_DEB" debian-binary control.tar.gz data.tar.gz)
 echo "[deb] Built $OUT_DEB"

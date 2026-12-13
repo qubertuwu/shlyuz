@@ -2,7 +2,7 @@
 """Shluz — Full Native Desktop Application Host.
 
 Features:
-- Linux: Frameless CSD GTK 3 + WebKit2 4.1 window (1120x720, min 920x600),
+- Linux: Frameless CSD GTK 3 + WebKit2 4.1 window (1140x720, min 920x600),
   native JS<->GTK titlebar bridge (drag, minimize, maximize, hide-to-tray, quit),
   AyatanaAppIndicator3 system tray icon (Waybar / Hyprland / GNOME / KDE),
   single-instance Unix socket wakeup, and desktop notifications.
@@ -22,7 +22,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
@@ -32,6 +32,13 @@ if sys.platform != "win32":
     os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
 
 from server import ShluzHTTPServer, start_server  # noqa: E402
+
+
+def _run_tray_bg(fn: Callable[[], Any]) -> threading.Thread:
+    """Execute a tray action in a daemon thread so GTK's main loop never blocks."""
+    t = threading.Thread(target=fn, daemon=True)
+    t.start()
+    return t
 
 
 def _instance_socket_path() -> Path:
@@ -137,6 +144,7 @@ def _open_linux_gtk(
     is_maximized = {"val": False}
     quitting = {"val": False}
     has_tray = {"val": False}
+    last_press: dict[str, Any] = {"x_root": 0, "y_root": 0, "time": 0, "device": None}
 
     def _show_window(*_args) -> None:
         win.show_all()
@@ -147,7 +155,10 @@ def _open_linux_gtk(
         if quitting["val"]:
             return
         quitting["val"] = True
-        on_quit()
+        try:
+            win.hide()
+        except Exception:
+            pass
         Gtk.main_quit()
 
     def _handle_window_action(action: str) -> None:
@@ -175,9 +186,20 @@ def _open_linux_gtk(
                 display = Gdk.Display.get_default()
                 seat = display.get_default_seat() if display else None
                 pointer = seat.get_pointer() if seat else None
+                rx, ry = 0, 0
                 if pointer:
-                    _, rx, ry = pointer.get_position()
-                    win.begin_move_drag(1, int(rx), int(ry), Gtk.get_current_event_time())
+                    _, px, py = pointer.get_position()
+                    rx, ry = int(px), int(py)
+                if (rx == 0 and ry == 0) or os.environ.get("WAYLAND_DISPLAY"):
+                    if last_press["x_root"] or last_press["y_root"]:
+                        rx = int(last_press["x_root"])
+                        ry = int(last_press["y_root"])
+                ts = int(last_press["time"] or Gtk.get_current_event_time())
+                gdk_win = win.get_window()
+                if last_press["device"] is not None and gdk_win is not None and hasattr(gdk_win, "begin_move_drag_for_device"):
+                    gdk_win.begin_move_drag_for_device(last_press["device"], 1, rx, ry, ts)
+                else:
+                    win.begin_move_drag(1, rx, ry, ts)
             return False
 
         GLib.idle_add(_run)
@@ -203,6 +225,15 @@ def _open_linux_gtk(
     wk_settings = wv.get_settings()
     wk_settings.set_enable_developer_extras(False)
     wk_settings.set_enable_smooth_scrolling(True)
+
+    def _on_wv_button_press(_w, ev) -> bool:
+        last_press["x_root"] = int(getattr(ev, "x_root", 0))
+        last_press["y_root"] = int(getattr(ev, "y_root", 0))
+        last_press["time"] = int(getattr(ev, "time", 0))
+        last_press["device"] = ev.get_device() if hasattr(ev, "get_device") else None
+        return False
+
+    wv.connect("button-press-event", _on_wv_button_press)
     wv.load_uri(url)
     win.add(wv)
 
@@ -222,6 +253,8 @@ def _open_linux_gtk(
     # System Tray via AyatanaAppIndicator3 (Waybar / Hyprland / KDE / GNOME)
     indicator: Any = None
     status_item: Any = None
+    nodes_submenu: Any = None
+    last_nodes_sig: dict[str, Any] = {"sig": None}
     try:
         gi.require_version("AyatanaAppIndicator3", "0.1")
         from gi.repository import AyatanaAppIndicator3 as AppInd  # type: ignore[import-not-found]
@@ -245,27 +278,98 @@ def _open_linux_gtk(
         menu.append(m_show)
 
         m_rot = Gtk.MenuItem(label="Подключить / Сменить IP")
-        m_rot.connect("activate", lambda *_: httpd.controller.action_rotate())
+        m_rot.connect("activate", lambda *_: _run_tray_bg(httpd.controller.action_rotate))
         menu.append(m_rot)
 
         m_chk = Gtk.MenuItem(label="Проверить квоту")
-        m_chk.connect("activate", lambda *_: httpd.controller.action_check())
+        m_chk.connect("activate", lambda *_: _run_tray_bg(httpd.controller.action_check))
         menu.append(m_chk)
 
+        proxy_port = httpd.controller.get_proxy_port()
+        m_copy_proxy = Gtk.MenuItem(label=f"Скопировать прокси (127.0.0.1:{proxy_port})")
+
+        def _copy_proxy(*_args) -> None:
+            addr = f"127.0.0.1:{httpd.controller.get_proxy_port()}"
+            cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            cb.set_text(addr, -1)
+            cb.store()
+            _run_tray_bg(lambda: httpd.controller.notify("Shluz", f"Адрес прокси скопирован: {addr}"))
+
+        m_copy_proxy.connect("activate", _copy_proxy)
+        menu.append(m_copy_proxy)
+
+        m_nodes = Gtk.MenuItem(label="Быстрые узлы")
+        nodes_submenu = Gtk.Menu()
+        m_nodes.set_submenu(nodes_submenu)
+        menu.append(m_nodes)
+
         m_oc = Gtk.MenuItem(label="Запустить OpenCode")
-        m_oc.connect("activate", lambda *_: httpd.controller.action_launch_opencode())
+        m_oc.connect("activate", lambda *_: _run_tray_bg(httpd.controller.action_launch_opencode))
         menu.append(m_oc)
 
         menu.append(Gtk.SeparatorMenuItem())
 
         m_stop = Gtk.MenuItem(label="Остановить туннель")
-        m_stop.connect("activate", lambda *_: httpd.controller.action_stop())
+        m_stop.connect("activate", lambda *_: _run_tray_bg(httpd.controller.action_stop))
         menu.append(m_stop)
 
         m_quit = Gtk.MenuItem(label="Выйти из Shluz")
         m_quit.connect("activate", _quit_app)
         menu.append(m_quit)
 
+        def _refresh_tray_nodes(active_tag: str = "") -> None:
+            if nodes_submenu is None:
+                return
+            try:
+                nodes_data = httpd.controller.get_nodes()
+                raw_nodes = list(nodes_data.get("nodes") or [])
+                cur_active = active_tag or str(nodes_data.get("active_tag") or "")
+            except Exception:
+                return
+
+            ranked = sorted(
+                raw_nodes,
+                key=lambda n: (
+                    not bool(n.get("favorite")),
+                    not bool(n.get("live")),
+                    int(n["latency"]) if isinstance(n.get("latency"), int) and n["latency"] > 0 else 999999,
+                ),
+            )[:5]
+            sig = tuple(
+                (
+                    n.get("tag"),
+                    n.get("name"),
+                    bool(n.get("live")),
+                    n.get("latency"),
+                    bool(n.get("favorite")),
+                    n.get("tag") == cur_active,
+                )
+                for n in ranked
+            )
+            if sig == last_nodes_sig["sig"]:
+                return
+            last_nodes_sig["sig"] = sig
+
+            for child in list(nodes_submenu.get_children()):
+                nodes_submenu.remove(child)
+
+            if not ranked:
+                empty_item = Gtk.MenuItem(label="Нет доступных узлов")
+                empty_item.set_sensitive(False)
+                nodes_submenu.append(empty_item)
+            else:
+                for n in ranked:
+                    tag = str(n.get("tag") or "")
+                    name = str(n.get("name") or tag)[:32]
+                    lat = n.get("latency")
+                    lat_s = f" ({lat} ms)" if isinstance(lat, int) and lat > 0 else ""
+                    prefix = "● " if tag == cur_active else ("★ " if n.get("favorite") else "")
+                    item = Gtk.MenuItem(label=f"{prefix}{name}{lat_s}")
+                    item.connect("activate", lambda _w, t=tag: _run_tray_bg(lambda: httpd.controller.action_rotate(node_tag=t)))
+                    nodes_submenu.append(item)
+            nodes_submenu.show_all()
+
+        _refresh_tray_nodes()
         menu.show_all()
         indicator.set_menu(menu)
         has_tray["val"] = True
@@ -284,6 +388,7 @@ def _open_linux_gtk(
                     status_item.set_label("Shluz · Лимит квоты")
                 else:
                     status_item.set_label("Shluz · Остановлен")
+                _refresh_tray_nodes(str(st.get("active_tag") or ""))
                 return False
 
             GLib.idle_add(_apply)
@@ -301,14 +406,16 @@ def _open_linux_gtk(
     if not start_minimized or not has_tray["val"]:
         win.show_all()
 
-    Gtk.main()
-
-    if inst_sock:
-        try:
-            inst_sock.close()
-            _instance_socket_path().unlink(missing_ok=True)
-        except OSError:
-            pass
+    try:
+        Gtk.main()
+    finally:
+        if inst_sock:
+            try:
+                inst_sock.close()
+                _instance_socket_path().unlink(missing_ok=True)
+            except OSError:
+                pass
+        on_quit()
     return True
 
 
@@ -369,7 +476,12 @@ def main() -> int:
     if args.tun:
         httpd.controller.use_tun = True
 
+    cleaned = {"val": False}
+
     def _cleanup() -> None:
+        if cleaned["val"]:
+            return
+        cleaned["val"] = True
         try:
             httpd.controller.shutdown()
         except Exception:

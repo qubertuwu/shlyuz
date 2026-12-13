@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""OpenCode WARP / Throne VLESS — Linux launcher, IP rotator & quota auto-resetter.
+"""Shluz — Linux launcher, IP rotator & quota auto-resetter.
 
-Linux port of OpenCode-WARP-Portable (warp/run.ps1) tailored for Arch/CachyOS:
-- Supports WARP (usque MASQUE + warp_relay foreign hops + IPv6 /64 rotation)
-- Supports Throne VLESS (read-only extraction from ~/.config/Throne/config/throne.db
-  with instant Clash API outbound switching)
-- Auto-fallback from WARP -> Throne VLESS when --mode auto (default)
-- Supports both TUN mode (--tun, requires root) and zero-root proxy mode (default when non-root)
-- Pre-launch real OpenCode quota verification via opencode-cli --standalone
+Supports:
+- WARP (usque MASQUE + warp_relay foreign hops + IPv6 /64 rotation)
+- Proxy pools (subscriptions, manual nodes, and read-only local profile store
+  with instant Core API outbound switching)
+- Auto-fallback from WARP -> Proxy pool when --mode auto (default)
+- Both TUN mode (--tun, requires root) and zero-root proxy mode (default when non-root)
+- Pre-launch quota verification via opencode-cli --standalone
 - Live monitoring of opencode.log and drafts.sqlite (free-limit banner auto-clear)
-- Tracks only its own PIDs so existing agvpn / Throne / xray processes are never disturbed.
+- Tracks only its own PIDs so other system VPN processes are never disturbed.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ import json
 import os
 import random
 import re
-import select
 import shutil
 import signal
 import socket
@@ -30,18 +29,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 IS_WINDOWS = sys.platform == "win32"
 if not IS_WINDOWS:
-    import pwd
     import termios
     import tty
 else:
-    pwd = None  # type: ignore[assignment]
     termios = None  # type: ignore[assignment]
     tty = None  # type: ignore[assignment]
 
@@ -50,62 +46,89 @@ else:
 WARP_DIR = Path(__file__).resolve().parent
 BIN_DIR = WARP_DIR / "bin"
 SCRIPTS_DIR = WARP_DIR / "scripts"
-CFGS_DIR = WARP_DIR / "configs"
-LOGS_DIR = WARP_DIR / "logs"
 CERTS_DIR = WARP_DIR / "certs"
 
-LOGS_DIR.mkdir(parents=True, exist_ok=True)
-CFGS_DIR.mkdir(parents=True, exist_ok=True)
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import health_check  # noqa: E402
+import paths  # noqa: E402
+import profile_store  # noqa: E402
+import subscriptions  # noqa: E402
 
 _EXE = ".exe" if IS_WINDOWS else ""
 SING_BOX_BIN = BIN_DIR / f"sing-box{_EXE}"
 USQUE_BIN = BIN_DIR / f"usque{_EXE}"
-USQUE_CFG = CFGS_DIR / "usque-config.json"
-ACTIVE_SB_CFG = CFGS_DIR / "sing-box-active.json"
-HOPS_FILE = CFGS_DIR / "hops.txt"
-PID_FILE = LOGS_DIR / "pids.json"
-LOG_FILE = LOGS_DIR / "rotator.log"
 
-CLASH_API = "http://127.0.0.1:9091"
+REAL_USER = paths.REAL_USER
+REAL_HOME = paths.REAL_HOME
+REAL_UID = paths.REAL_UID
+REAL_GID = paths.REAL_GID
+
+DATA_DIR = paths.DATA_DIR
+CFGS_DIR = paths.CFGS_DIR
+LOGS_DIR = paths.LOGS_DIR
+USQUE_CFG = paths.USQUE_CFG
+ACTIVE_SB_CFG = paths.ACTIVE_SB_CFG
+HOPS_FILE = paths.HOPS_FILE
+PID_FILE = paths.PID_FILE
+LOG_FILE = paths.LOG_FILE
+PROBE_DIR = paths.PROBE_DIR
+
+CORE_API_PORT = 9091
+CORE_API = f"http://127.0.0.1:{CORE_API_PORT}"
 PROXY_PORT = 10808
 PROXY_URL = f"http://127.0.0.1:{PROXY_PORT}"
 USQUE_PORT = 40000
 RELAY_PORT = 4443
 
-sys.path.insert(0, str(SCRIPTS_DIR))
-import throne_vless  # noqa: E402
+resolve_data_dir = paths.resolve_data_dir
+_chown_to_real_user = paths._chown_to_real_user
+rotate_log_if_needed = paths.rotate_log_if_needed
 
 
-def _resolve_real_user() -> tuple[str, Path, int, int]:
-    if IS_WINDOWS or pwd is None:
-        return os.environ.get("USERNAME", "user"), Path.home(), 0, 0
-    sudo_user = os.environ.get("SUDO_USER")
-    if os.geteuid() == 0 and sudo_user:
-        try:
-            pw = pwd.getpwnam(sudo_user)
-            return pw.pw_name, Path(pw.pw_dir), pw.pw_uid, pw.pw_gid
-        except KeyError:
-            pass
-    pw = pwd.getpwuid(os.getuid())
-    return pw.pw_name, Path(pw.pw_dir), pw.pw_uid, pw.pw_gid
+def refresh_paths() -> dict[str, Path]:
+    """Recompute module-level path globals from the current environment."""
+    global REAL_USER, REAL_HOME, REAL_UID, REAL_GID
+    global DATA_DIR, CFGS_DIR, LOGS_DIR, USQUE_CFG, ACTIVE_SB_CFG, HOPS_FILE, PID_FILE, LOG_FILE, PROBE_DIR
+    global OPENCODE_APP_CANDIDATES, OPENCODE_LOG, DRAFTS_DB, LOCAL_PROFILES_DB
 
+    p = paths.refresh_paths()
+    REAL_USER = paths.REAL_USER
+    REAL_HOME = paths.REAL_HOME
+    REAL_UID = paths.REAL_UID
+    REAL_GID = paths.REAL_GID
+    DATA_DIR = p["DATA_DIR"]
+    CFGS_DIR = p["CFGS_DIR"]
+    LOGS_DIR = p["LOGS_DIR"]
+    USQUE_CFG = p["USQUE_CFG"]
+    ACTIVE_SB_CFG = p["ACTIVE_SB_CFG"]
+    HOPS_FILE = p["HOPS_FILE"]
+    PID_FILE = p["PID_FILE"]
+    LOG_FILE = p["LOG_FILE"]
+    PROBE_DIR = p["PROBE_DIR"]
 
-REAL_USER, REAL_HOME, REAL_UID, REAL_GID = _resolve_real_user()
-
-
-def _chown_to_real_user(path: Path) -> None:
-    """Ensure files/dirs created under sudo remain writable by the desktop user."""
-    if IS_WINDOWS or os.geteuid() != 0 or REAL_UID == 0:
-        return
-    try:
-        os.chown(path, REAL_UID, REAL_GID)
-    except OSError:
-        pass
+    OPENCODE_APP_CANDIDATES = [
+        REAL_HOME / ".local" / "bin" / "opencode-desktop-linux-x86_64.AppImage",
+        Path("/usr/bin/opencode-desktop"),
+        Path("/opt/OpenCode/ai.opencode"),
+    ]
+    OPENCODE_LOG = REAL_HOME / ".local" / "share" / "opencode" / "log" / "opencode.log"
+    DRAFTS_DB = REAL_HOME / ".config" / "ai.opencode.desktop" / "drafts.sqlite"
+    LOCAL_PROFILES_DB = get_local_profiles_db()[0] or (REAL_HOME / ".config" / "shluz" / "profiles.db")
+    return p
 
 
 def _write_text_owned(path: Path, content: str) -> None:
-    path.write_text(content, encoding="utf-8")
-    _chown_to_real_user(path)
+    paths.atomic_write_text(path, content)
+
+
+def get_local_profiles_db() -> tuple[Path | None, bool]:
+    return profile_store.find_local_profiles_db(
+        real_home=paths.resolve_real_user()[1],
+        data_dir=paths.resolve_data_dir(),
+    )
+
 
 OPENCODE_APP_CANDIDATES = [
     REAL_HOME / ".local" / "bin" / "opencode-desktop-linux-x86_64.AppImage",
@@ -114,7 +137,7 @@ OPENCODE_APP_CANDIDATES = [
 ]
 OPENCODE_LOG = REAL_HOME / ".local" / "share" / "opencode" / "log" / "opencode.log"
 DRAFTS_DB = REAL_HOME / ".config" / "ai.opencode.desktop" / "drafts.sqlite"
-THRONE_DB = REAL_HOME / ".config" / "Throne" / "config" / "throne.db"
+LOCAL_PROFILES_DB: Path = get_local_profiles_db()[0] or (REAL_HOME / ".config" / "shluz" / "profiles.db")
 
 LIMIT_RE = re.compile(r"Free usage limit reached|FreeUsageLimitError", re.IGNORECASE)
 ABUSE_RE = re.compile(r"abusive traffic|Detect Abuse Traffic", re.IGNORECASE)
@@ -136,10 +159,13 @@ COLORS = {
 def log(msg: str, color: str = "gray") -> None:
     stamp = time.strftime("%H:%M:%S")
     line = f"[{stamp}] {msg}"
+    log_path = paths.build_paths()["LOG_FILE"]
     try:
-        with LOG_FILE.open("a", encoding="utf-8") as fh:
+        paths.ensure_dir(log_path.parent)
+        paths.rotate_log_if_needed(log_path)
+        with log_path.open("a", encoding="utf-8") as fh:
             fh.write(line + "\n")
-        _chown_to_real_user(LOG_FILE)
+        paths._chown_to_real_user(log_path)
     except OSError:
         pass
     c = COLORS.get(color, "")
@@ -203,19 +229,82 @@ def find_opencode_cli() -> Path | None:
 
 # --------------------------------------------------------------------------- PID tracking
 
+_OWN_PROC_TOKENS = ("sing-box", "usque", "warp_relay.py", "api_relay.py")
+
+
 class ProcessManager:
     """Tracks ONLY processes spawned by this tool so other system VPNs remain untouched."""
 
-    def __init__(self) -> None:
+    def __init__(self, pid_file: Path | None = None) -> None:
         self.procs: dict[str, subprocess.Popen[Any]] = {}
+        self._pid_file_override = pid_file
+        self.cleanup_stale_pids()
+
+    def _pid_file(self) -> Path:
+        if self._pid_file_override is not None:
+            return self._pid_file_override
+        return paths.build_paths()["PID_FILE"]
+
+    @staticmethod
+    def _is_own_pid(pid: int) -> bool:
+        if pid <= 1:
+            return False
+        if not IS_WINDOWS:
+            cmdline_path = Path(f"/proc/{pid}/cmdline")
+            if cmdline_path.is_file():
+                try:
+                    raw = cmdline_path.read_bytes().replace(b"\x00", b" ").decode("utf-8", errors="ignore")
+                    return any(tok in raw for tok in _OWN_PROC_TOKENS)
+                except OSError:
+                    return False
+            # /proc unavailable or process already gone
+            return False
+        return False
+
+    def cleanup_stale_pids(self) -> None:
+        pid_file = self._pid_file()
+        if not pid_file.is_file():
+            return
+        try:
+            raw = json.loads(pid_file.read_text(encoding="utf-8"))
+        except Exception:
+            raw = None
+
+        if isinstance(raw, dict):
+            active_pids = {p.pid for p in self.procs.values() if p.poll() is None}
+            for _name, pid_val in raw.items():
+                try:
+                    pid = int(pid_val)
+                except (TypeError, ValueError):
+                    continue
+                if pid in active_pids:
+                    continue
+                if self._is_own_pid(pid):
+                    try:
+                        os.kill(pid, signal.SIGTERM)
+                        deadline = time.monotonic() + 2.0
+                        while time.monotonic() < deadline and self._is_own_pid(pid):
+                            time.sleep(0.1)
+                        if self._is_own_pid(pid) and hasattr(signal, "SIGKILL"):
+                            os.kill(pid, signal.SIGKILL)
+                    except OSError:
+                        pass
+        try:
+            pid_file.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def _save_pids(self) -> None:
         data: dict[str, int] = {}
         for name, proc in list(self.procs.items()):
             if proc.poll() is None:
                 data[name] = proc.pid
+        pid_file = self._pid_file()
         try:
-            _write_text_owned(PID_FILE, json.dumps(data, indent=2))
+            if data:
+                paths.atomic_write_json(pid_file, data)
+            elif pid_file.exists():
+                pid_file.unlink(missing_ok=True)
         except OSError:
             pass
 
@@ -229,19 +318,32 @@ class ProcessManager:
         log_path: Path | None = None,
     ) -> subprocess.Popen[Any]:
         self.stop(name)
-        stdout_f = open(log_path, "ab") if log_path else subprocess.DEVNULL
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(cwd) if cwd else None,
-            env=env,
-            stdout=stdout_f,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        if stdout_f is not subprocess.DEVNULL:
-            stdout_f.close()
-            if log_path is not None:
-                _chown_to_real_user(log_path)
+        paths.ensure_data_dirs()
+        stdout_f: Any = subprocess.DEVNULL
+        if log_path is not None:
+            paths.ensure_dir(log_path.parent)
+            paths.rotate_log_if_needed(log_path)
+            stdout_f = open(log_path, "ab")
+        try:
+            popen_kwargs: dict[str, Any] = {
+                "cwd": str(cwd) if cwd else None,
+                "env": env,
+                "stdout": stdout_f,
+                "stderr": subprocess.STDOUT,
+            }
+            if IS_WINDOWS:
+                popen_kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            else:
+                popen_kwargs["start_new_session"] = True
+            proc = subprocess.Popen(cmd, **popen_kwargs)
+        finally:
+            if stdout_f is not subprocess.DEVNULL:
+                try:
+                    stdout_f.close()
+                except OSError:
+                    pass
+                if log_path is not None:
+                    paths._chown_to_real_user(log_path)
         self.procs[name] = proc
         self._save_pids()
         return proc
@@ -249,54 +351,87 @@ class ProcessManager:
     def stop(self, name: str) -> None:
         proc = self.procs.pop(name, None)
         if proc is not None and proc.poll() is None:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except OSError:
+            if not IS_WINDOWS and hasattr(os, "killpg"):
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except OSError:
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        pass
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError:
+                        try:
+                            proc.kill()
+                        except OSError:
+                            pass
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        pass
+            else:
                 try:
                     proc.terminate()
                 except OSError:
                     pass
-            try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
                 try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except OSError:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
                     try:
                         proc.kill()
                     except OSError:
+                        pass
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
                         pass
         self._save_pids()
 
     def stop_all(self) -> None:
         for name in list(self.procs.keys()):
             self.stop(name)
-        if PID_FILE.exists():
+        pid_file = self._pid_file()
+        if pid_file.exists():
             try:
-                PID_FILE.unlink()
+                pid_file.unlink()
             except OSError:
                 pass
 
 
 # --------------------------------------------------------------------------- network helpers
 
-def wait_tcp_port(port: int, seconds: float = 8.0) -> bool:
+def wait_tcp_port(
+    port: int,
+    seconds: float = 8.0,
+    proc: subprocess.Popen[Any] | None = None,
+) -> bool:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            return False
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(0.4)
         try:
             s.connect(("127.0.0.1", port))
             return True
         except OSError:
-            time.sleep(0.15)
+            time.sleep(0.12)
         finally:
             s.close()
     return False
 
 
-def clash_api_request(method: str, path: str, payload: dict[str, Any] | None = None, timeout: float = 3.0) -> tuple[int, str]:
-    url = f"{CLASH_API}{path}"
+def core_api_request(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    timeout: float = 3.0,
+) -> tuple[int, str]:
+    url = f"{CORE_API}{path}"
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
@@ -304,13 +439,16 @@ def clash_api_request(method: str, path: str, payload: dict[str, Any] | None = N
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read().decode("utf-8", errors="ignore")
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", errors="ignore")
+        try:
+            return exc.code, exc.read().decode("utf-8", errors="ignore")
+        finally:
+            exc.close()
     except Exception as exc:
         return 0, str(exc)
 
 
 def drop_connections() -> None:
-    clash_api_request("DELETE", "/connections", timeout=2.0)
+    core_api_request("DELETE", "/connections", timeout=2.0)
 
 
 def get_exit_info(*, require_warp: bool, via: str = "", timeout: int = 8) -> ExitInfo | None:
@@ -350,9 +488,11 @@ def build_singbox_config(
     mode: str,
     use_tun: bool,
     vless_entries: list[dict[str, Any]] | None = None,
+    default_tag: str | None = None,
 ) -> dict[str, Any]:
-    """Generate sing-box 1.14 config for WARP or Throne VLESS, with or without TUN."""
+    """Generate sing-box 1.14 config for WARP or proxy pool, with or without TUN."""
     opencode_strategy = "ipv6_only" if mode == "warp" else "prefer_ipv4"
+    logs_dir = paths.build_paths()["LOGS_DIR"]
     inbounds: list[dict[str, Any]] = [
         {
             "type": "mixed",
@@ -389,18 +529,33 @@ def build_singbox_config(
         )
     else:
         entries = vless_entries or []
-        tags = [e["outbound"]["tag"] for e in entries]
+        seen_tags: set[str] = set()
+        dedup_outs: list[dict[str, Any]] = []
+        tags: list[str] = []
+        for e in entries:
+            ob = e.get("outbound")
+            if not isinstance(ob, dict):
+                continue
+            t = str(ob.get("tag") or e.get("tag") or "").strip()
+            if not t or t in seen_tags or t in ("proxy", "direct", "warp"):
+                continue
+            seen_tags.add(t)
+            ob_copy = dict(ob)
+            ob_copy["tag"] = t
+            dedup_outs.append(ob_copy)
+            tags.append(t)
+
         target_outbound = "proxy"
+        selected_default = default_tag if (default_tag and default_tag in seen_tags) else (tags[0] if tags else "direct")
         outbounds.append(
             {
                 "type": "selector",
                 "tag": "proxy",
                 "outbounds": tags if tags else ["direct"],
-                "default": tags[0] if tags else "direct",
+                "default": selected_default,
             }
         )
-        for e in entries:
-            outbounds.append(e["outbound"])
+        outbounds.extend(dedup_outs)
 
     outbounds.append({"type": "direct", "tag": "direct"})
 
@@ -422,7 +577,7 @@ def build_singbox_config(
             "outbound": "direct",
         },
         {
-            "process_name": ["usque", "python3", "python", "sing-box", "xray"],
+            "process_name": ["usque", "python3", "python", "sing-box"],
             "action": "route",
             "outbound": "direct",
         },
@@ -467,7 +622,7 @@ def build_singbox_config(
         )
 
     return {
-        "log": {"level": "warn", "output": "logs/sing-box.log", "timestamp": True},
+        "log": {"level": "warn", "output": str(logs_dir / "sing-box.log"), "timestamp": True},
         "dns": {
             "servers": [
                 {"tag": "local", "type": "local"},
@@ -505,7 +660,7 @@ def build_singbox_config(
         },
         "experimental": {
             "clash_api": {
-                "external_controller": "127.0.0.1:9091",
+                "external_controller": f"127.0.0.1:{CORE_API_PORT}",
                 "default_mode": "rule",
             }
         },
@@ -513,35 +668,52 @@ def build_singbox_config(
 
 
 def validate_vless_entries(entries: list[dict[str, Any]], use_tun: bool) -> list[dict[str, Any]]:
-    """Filter out any malformed Throne outbound that sing-box check rejects."""
+    """Filter out any malformed proxy outbound that sing-box check rejects."""
     if not entries:
         return []
-    # Fast path: check entire batch at once
-    cfg = build_singbox_config(mode="vless", use_tun=use_tun, vless_entries=entries)
-    _write_text_owned(ACTIVE_SB_CFG, json.dumps(cfg, ensure_ascii=False, indent=2))
-    res = subprocess.run(
-        [str(SING_BOX_BIN), "check", "-c", str(ACTIVE_SB_CFG)],
-        cwd=str(WARP_DIR),
-        capture_output=True,
-        text=True,
-    )
-    if res.returncode == 0:
+    if not SING_BOX_BIN.is_file():
         return entries
 
-    # Fallback: check individually to isolate valid outbounds
-    valid: list[dict[str, Any]] = []
-    for entry in entries:
-        c = build_singbox_config(mode="vless", use_tun=use_tun, vless_entries=[entry])
-        _write_text_owned(ACTIVE_SB_CFG, json.dumps(c, ensure_ascii=False))
-        r = subprocess.run(
-            [str(SING_BOX_BIN), "check", "-c", str(ACTIVE_SB_CFG)],
-            cwd=str(WARP_DIR),
+    p = paths.ensure_data_dirs()
+    data_dir = p["DATA_DIR"]
+    tmp_cfg = data_dir / f"sing-box-validate-{os.getpid()}.tmp.json"
+
+    def _check_batch(batch: list[dict[str, Any]]) -> bool:
+        cfg = build_singbox_config(mode="vless", use_tun=use_tun, vless_entries=batch)
+        paths.atomic_write_text(tmp_cfg, json.dumps(cfg, ensure_ascii=False))
+        res = subprocess.run(
+            [str(SING_BOX_BIN), "check", "-c", str(tmp_cfg)],
+            cwd=str(data_dir),
             capture_output=True,
             text=True,
         )
-        if r.returncode == 0:
-            valid.append(entry)
-    return valid
+        return res.returncode == 0
+
+    try:
+        if _check_batch(entries):
+            return entries
+
+        valid: list[dict[str, Any]] = []
+
+        def _split(batch: list[dict[str, Any]]) -> None:
+            if not batch:
+                return
+            if _check_batch(batch):
+                valid.extend(batch)
+                return
+            if len(batch) == 1:
+                return
+            mid = len(batch) // 2
+            _split(batch[:mid])
+            _split(batch[mid:])
+
+        _split(entries)
+        return valid
+    finally:
+        try:
+            tmp_cfg.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 # --------------------------------------------------------------------------- OpenCode app / DB / quota
@@ -576,13 +748,13 @@ def has_free_limit_banner() -> bool:
 
 
 def _user_env_for_app(*, use_tun: bool) -> dict[str, str]:
+    real_user, real_home, real_uid, _ = paths.resolve_real_user()
     env = os.environ.copy()
-    env["HOME"] = str(REAL_HOME)
-    env["USER"] = REAL_USER
-    env["LOGNAME"] = REAL_USER
-    # Recover desktop session variables if sudo stripped them
-    runtime_dir = Path(f"/run/user/{REAL_UID}")
-    if runtime_dir.is_dir():
+    env["HOME"] = str(real_home)
+    env["USER"] = real_user
+    env["LOGNAME"] = real_user
+    runtime_dir = Path(f"/run/user/{real_uid}")
+    if not IS_WINDOWS and runtime_dir.is_dir():
         env.setdefault("XDG_RUNTIME_DIR", str(runtime_dir))
         if not env.get("WAYLAND_DISPLAY"):
             for sock in sorted(runtime_dir.glob("wayland-*")):
@@ -592,7 +764,7 @@ def _user_env_for_app(*, use_tun: bool) -> dict[str, str]:
         bus = runtime_dir / "bus"
         if bus.exists() and not env.get("DBUS_SESSION_BUS_ADDRESS"):
             env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
-    if not env.get("DISPLAY") and Path("/tmp/.X11-unix/X0").exists():
+    if not IS_WINDOWS and not env.get("DISPLAY") and Path("/tmp/.X11-unix/X0").exists():
         env["DISPLAY"] = ":0"
 
     if use_tun:
@@ -608,22 +780,23 @@ def _user_env_for_app(*, use_tun: bool) -> dict[str, str]:
 
 
 def stop_opencode_app(cli_bin: Path | None) -> None:
+    real_user, _, real_uid, _ = paths.resolve_real_user()
     if cli_bin and cli_bin.is_file():
         try:
             cmd = [str(cli_bin), "service", "stop"]
-            if os.geteuid() == 0 and REAL_UID != 0:
-                cmd = ["sudo", "-u", REAL_USER] + cmd
+            if not IS_WINDOWS and os.geteuid() == 0 and real_uid != 0:
+                cmd = ["sudo", "-u", real_user] + cmd
             subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
         except Exception:
             pass
-    # Target only REAL_USER's exact OpenCode binaries (never unrelated scripts/VPNs)
-    for exact in ("ai.opencode", "opencode-cli"):
-        subprocess.run(["pkill", "-u", REAL_USER, "-x", exact], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.run(
-        ["pkill", "-u", REAL_USER, "-f", "opencode-desktop-linux-x86_64.AppImage"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    if not IS_WINDOWS:
+        for exact in ("ai.opencode", "opencode-cli"):
+            subprocess.run(["pkill", "-u", real_user, "-x", exact], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(
+            ["pkill", "-u", real_user, "-f", "opencode-desktop-linux-x86_64.AppImage"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     time.sleep(0.8)
 
 
@@ -631,21 +804,21 @@ def start_opencode_app(app_bin: Path | None, *, use_tun: bool) -> subprocess.Pop
     if not app_bin or not app_bin.is_file():
         log("[err] OpenCode Desktop binary not found.", "red")
         return None
+    real_user, real_home, real_uid, _ = paths.resolve_real_user()
     clear_free_limit_banner()
     cmd = [str(app_bin), "--no-sandbox"]
     if not use_tun:
         cmd.append(f"--proxy-server={PROXY_URL}")
     env = _user_env_for_app(use_tun=use_tun)
-    if os.geteuid() == 0 and REAL_UID != 0:
-        # Drop privileges to desktop user when launcher runs under sudo
-        cmd = ["sudo", "-u", REAL_USER, "-E"] + cmd
+    if not IS_WINDOWS and os.geteuid() == 0 and real_uid != 0:
+        cmd = ["sudo", "-u", real_user, "-E"] + cmd
     proc = subprocess.Popen(
         cmd,
-        cwd=str(REAL_HOME),
+        cwd=str(real_home),
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        start_new_session=True,
+        start_new_session=not IS_WINDOWS,
     )
     log(f"[app] OpenCode Desktop started (pid={proc.pid}, mode={'TUN' if use_tun else 'PROXY'})", "green")
     return proc
@@ -653,14 +826,13 @@ def start_opencode_app(app_bin: Path | None, *, use_tun: bool) -> subprocess.Pop
 
 def test_quota(cli_bin: Path | None, *, use_tun: bool) -> tuple[str, str]:
     """Return (kind, detail) where kind in {'ok', 'capacity', 'quota', 'abuse', 'error'}."""
-    # Step 1: HTTP reachability check to opencode.ai/zen/v1/models
     try:
         res = subprocess.run(
             [
                 "curl",
                 "-s",
                 "-o",
-                "/dev/null",
+                os.devnull,
                 "-w",
                 "%{http_code}",
                 "--max-time",
@@ -682,15 +854,13 @@ def test_quota(cli_bin: Path | None, *, use_tun: bool) -> tuple[str, str]:
     if not cli_bin or not cli_bin.is_file():
         return "ok", "no CLI (HTTP 200 reachability OK)"
 
-    # Step 2: Real standalone probe through opencode-cli
-    probe_dir = Path("/tmp/opencode-ip-rotator/probe")
-    probe_dir.mkdir(parents=True, exist_ok=True)
-    _chown_to_real_user(probe_dir.parent)
-    _chown_to_real_user(probe_dir)
+    real_user, _, real_uid, _ = paths.resolve_real_user()
+    probe_dir = paths.build_paths()["PROBE_DIR"]
+    paths.ensure_dir(probe_dir)
     env = _user_env_for_app(use_tun=use_tun)
-    cmd = [str(cli_bin), "--standalone", "run", "--archived", "--title", "ip-rotator-probe", "OK"]
-    if os.geteuid() == 0 and REAL_UID != 0:
-        cmd = ["sudo", "-u", REAL_USER, "-E"] + cmd
+    cmd = [str(cli_bin), "--standalone", "run", "--archived", "--title", "shluz-probe", "OK"]
+    if not IS_WINDOWS and os.geteuid() == 0 and real_uid != 0:
+        cmd = ["sudo", "-u", real_user, "-E"] + cmd
 
     try:
         proc = subprocess.run(
@@ -723,12 +893,23 @@ def test_quota(cli_bin: Path | None, *, use_tun: bool) -> tuple[str, str]:
 # --------------------------------------------------------------------------- Rotator Controller
 
 class Rotator:
-    def __init__(self, *, mode: str, use_tun: bool, max_tries: int, check_quota: bool) -> None:
+    def __init__(
+        self,
+        *,
+        mode: str,
+        use_tun: bool,
+        max_tries: int,
+        check_quota: bool,
+        excluded_countries: Iterable[str] | None = None,
+    ) -> None:
+        paths.ensure_data_dirs()
         self.requested_mode = mode  # auto | warp | vless
         self.active_mode = "vless" if mode == "vless" else "warp"
         self.use_tun = use_tun
         self.max_tries = max_tries
         self.check_quota = check_quota
+        self.excluded_countries: set[str] = set()
+        self.set_excluded_countries(excluded_countries)
         self.pm = ProcessManager()
         self.cli_bin = find_opencode_cli()
         self.app_bin = find_opencode_app()
@@ -738,15 +919,24 @@ class Rotator:
         self.vless_entries: list[dict[str, Any]] = []
         self.vless_idx = -1
         self.current_exit: ExitInfo | None = None
+        self.last_quota: tuple[str, str] = ("unknown", "")
+
+    def set_excluded_countries(self, countries: Iterable[str] | None) -> None:
+        if countries is None:
+            self.excluded_countries = {"RU", "BY", "CN", "IR", "SY"}
+        else:
+            self.excluded_countries = {str(c).strip().upper() for c in countries if str(c).strip()}
 
     # ---- hops & WARP helpers
 
     def load_relay_hops(self) -> list[str]:
+        hops_file = paths.build_paths()["HOPS_FILE"]
+        paths.seed_file_from_legacy(hops_file, "hops.txt")
         hops: list[str] = []
         seen: set[str] = set()
-        if HOPS_FILE.is_file():
+        if hops_file.is_file():
             try:
-                for raw in HOPS_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
+                for raw in hops_file.read_text(encoding="utf-8", errors="ignore").splitlines():
                     t = re.sub(r"#.*$", "", raw).strip()
                     if t and re.match(r"^(?:http|socks5)://\S+$", t, re.I) and t.lower() not in seen:
                         seen.add(t.lower())
@@ -770,12 +960,18 @@ class Rotator:
         if not script.is_file():
             log("[warn] refresh_hops.py not found.", "yellow")
             return False
+        hops_file = paths.build_paths()["HOPS_FILE"]
+        excl = ",".join(sorted(self.excluded_countries | {"T1"}))
         log("[hops] Fetching and testing fresh foreign WARP hops (~15-35s)...", "cyan")
+        env = os.environ.copy()
+        env["SHLUZ_DATA_DIR"] = str(paths.build_paths()["DATA_DIR"])
         res = subprocess.run(
-            [sys.executable, str(script), "--out", str(HOPS_FILE), "--target", "30"],
+            [sys.executable, str(script), "--out", str(hops_file), "--target", "30", "--exclude", excl],
             capture_output=True,
             text=True,
+            env=env,
         )
+        paths._chown_to_real_user(hops_file)
         self.last_hop_refresh = time.monotonic()
         for line in (res.stdout + "\n" + res.stderr).splitlines():
             s = line.strip()
@@ -788,17 +984,19 @@ class Rotator:
         return False
 
     def ensure_hops_fresh(self) -> None:
+        hops_file = paths.build_paths()["HOPS_FILE"]
+        paths.seed_file_from_legacy(hops_file, "hops.txt")
         needs = False
-        if not HOPS_FILE.is_file():
+        if not hops_file.is_file():
             needs = True
         else:
-            age_h = (time.time() - HOPS_FILE.stat().st_mtime) / 3600.0
+            age_h = (time.time() - hops_file.stat().st_mtime) / 3600.0
             if age_h > 48:
                 needs = True
             else:
                 valid = sum(
                     1
-                    for raw in HOPS_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    for raw in hops_file.read_text(encoding="utf-8", errors="ignore").splitlines()
                     if re.match(r"^(?:http|socks5)://\S+$", re.sub(r"#.*$", "", raw).strip(), re.I)
                 )
                 if valid < 3:
@@ -813,13 +1011,16 @@ class Rotator:
         if not USQUE_BIN.is_file():
             log(f"[err] usque binary not found at {USQUE_BIN}", "red")
             return None
+        p = paths.ensure_data_dirs()
+        cfgs_dir = p["CFGS_DIR"]
+        usque_cfg = p["USQUE_CFG"]
         for attempt in (1, 2):
-            name = f"oc-{random.randint(100000, 999999)}"
-            cand = CFGS_DIR / f"rot-{time.strftime('%Y%m%d-%H%M%S')}-{attempt}.json"
+            name = f"shluz-{random.randint(100000, 999999)}"
+            cand = cfgs_dir / f"rot-{time.strftime('%Y%m%d-%H%M%S')}-{attempt}.json"
             log("[warp] Registering fresh WARP device via usque...", "yellow")
             res = subprocess.run(
                 [str(USQUE_BIN), "register", "-a", "-n", name, "-c", str(cand)],
-                cwd=str(CFGS_DIR),
+                cwd=str(cfgs_dir),
                 capture_output=True,
                 text=True,
                 timeout=25,
@@ -831,25 +1032,46 @@ class Rotator:
                 data = json.loads(cand.read_text(encoding="utf-8"))
                 data["endpoint_v4"] = "127.0.0.1"
                 data["endpoint_h2_v4"] = "127.0.0.1"
-                _write_text_owned(USQUE_CFG, json.dumps(data, indent=2))
+                paths.atomic_write_json(usque_cfg, data)
                 try:
                     cand.unlink()
                 except OSError:
                     pass
-                return USQUE_CFG
+                return usque_cfg
             time.sleep(1.5)
         return None
 
-    def start_warp_relay(self, hop_spec: str) -> None:
-        self.pm.start(
+    def start_warp_relay(self, hop_spec: str) -> bool:
+        self._check_port_free(RELAY_PORT, "WARP relay")
+        p = paths.ensure_data_dirs()
+        env = os.environ.copy()
+        env["SHLUZ_DATA_DIR"] = str(p["DATA_DIR"])
+        relay_log = p["LOGS_DIR"] / "warp-relay.log"
+        proc = self.pm.start(
             "warp_relay",
-            [sys.executable, str(SCRIPTS_DIR / "warp_relay.py"), str(RELAY_PORT), hop_spec, "162.159.198.2", "443"],
+            [
+                sys.executable,
+                str(SCRIPTS_DIR / "warp_relay.py"),
+                str(RELAY_PORT),
+                hop_spec,
+                "162.159.198.2",
+                "443",
+                "--log",
+                str(relay_log),
+            ],
             cwd=SCRIPTS_DIR,
+            env=env,
         )
-        wait_tcp_port(RELAY_PORT, seconds=3.0)
+        if not wait_tcp_port(RELAY_PORT, seconds=5.0, proc=proc):
+            log(f"[warn] warp_relay did not open port {RELAY_PORT}", "yellow")
+            self.pm.stop("warp_relay")
+            return False
+        return True
 
-    def start_usque(self) -> None:
-        self.pm.start(
+    def start_usque(self) -> bool:
+        self._check_port_free(USQUE_PORT, "WARP proxy")
+        p = paths.ensure_data_dirs()
+        proc = self.pm.start(
             "usque",
             [
                 str(USQUE_BIN),
@@ -868,55 +1090,122 @@ class Rotator:
                 "-k",
                 "5s",
                 "-c",
-                str(USQUE_CFG),
+                str(p["USQUE_CFG"]),
             ],
-            cwd=CFGS_DIR,
-            log_path=LOGS_DIR / "usque.log",
+            cwd=p["CFGS_DIR"],
+            log_path=p["LOGS_DIR"] / "usque.log",
         )
+        if not wait_tcp_port(USQUE_PORT, seconds=8.0, proc=proc):
+            log(f"[warn] usque did not open port {USQUE_PORT}", "yellow")
+            self.pm.stop("usque")
+            return False
+        return True
 
     def _check_port_free(self, port: int, label: str) -> None:
+        self.pm.cleanup_stale_pids()
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(0.3)
         try:
             if s.connect_ex(("127.0.0.1", port)) == 0:
                 raise RuntimeError(
                     f"Port 127.0.0.1:{port} ({label}) is already in use by another process. "
-                    f"Run stop-opencode-warp or free port {port}."
+                    f"Stop Shluz or free port {port}."
                 )
         finally:
             s.close()
 
-    def start_singbox(self, *, mode: str, vless_entries: list[dict[str, Any]] | None = None) -> None:
+    def start_singbox(
+        self,
+        *,
+        mode: str,
+        vless_entries: list[dict[str, Any]] | None = None,
+        default_tag: str | None = None,
+    ) -> None:
         self._check_port_free(PROXY_PORT, "mixed proxy")
-        self._check_port_free(9091, "Clash API")
-        cfg = build_singbox_config(mode=mode, use_tun=self.use_tun, vless_entries=vless_entries)
-        _write_text_owned(ACTIVE_SB_CFG, json.dumps(cfg, ensure_ascii=False, indent=2))
+        self._check_port_free(CORE_API_PORT, "Core API")
+        p = paths.ensure_data_dirs()
+        data_dir = p["DATA_DIR"]
+        logs_dir = p["LOGS_DIR"]
+        active_sb_cfg = p["ACTIVE_SB_CFG"]
+
+        cfg = build_singbox_config(
+            mode=mode,
+            use_tun=self.use_tun,
+            vless_entries=vless_entries,
+            default_tag=default_tag,
+        )
+        paths.atomic_write_json(active_sb_cfg, cfg)
         chk = subprocess.run(
-            [str(SING_BOX_BIN), "check", "-c", str(ACTIVE_SB_CFG)],
-            cwd=str(WARP_DIR),
+            [str(SING_BOX_BIN), "check", "-c", str(active_sb_cfg)],
+            cwd=str(data_dir),
             capture_output=True,
             text=True,
         )
         if chk.returncode != 0:
             raise RuntimeError(f"sing-box check failed: {chk.stderr or chk.stdout}")
 
-        self.pm.start(
+        sb_log = logs_dir / "sing-box.log"
+        paths.rotate_log_if_needed(sb_log)
+        proc = self.pm.start(
             "sing-box",
-            [str(SING_BOX_BIN), "run", "-c", str(ACTIVE_SB_CFG)],
-            cwd=WARP_DIR,
-            log_path=LOGS_DIR / "sing-box-stdout.log",
+            [str(SING_BOX_BIN), "run", "-c", str(active_sb_cfg)],
+            cwd=data_dir,
+            log_path=logs_dir / "sing-box-stdout.log",
         )
         deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline:
-            code, _ = clash_api_request("GET", "/proxies", timeout=1.5)
+            if proc.poll() is not None:
+                break
+            code, _ = core_api_request("GET", "/proxies", timeout=1.5)
             if code == 200:
-                _chown_to_real_user(LOGS_DIR / "sing-box.log")
+                paths._chown_to_real_user(sb_log)
                 return
             time.sleep(0.25)
+        self.pm.stop("sing-box")
         raise RuntimeError(
-            "sing-box Clash API did not become ready within 10s"
+            "sing-box Core API did not become ready within 10s"
             + (" (TUN requires sudo/root)" if self.use_tun else "")
         )
+
+    # ---- Proxy pool loading
+
+    def load_proxy_entries(self, *, max_local: int = 120) -> list[dict[str, Any]]:
+        """Load combined subscription, manual, and local DB entries filtered by excluded_countries."""
+        sub_nodes = subscriptions.get_all_nodes(excluded_countries=self.excluded_countries)
+        db_path, _ = get_local_profiles_db()
+        local_nodes: list[dict[str, Any]] = []
+        if db_path is not None and db_path.is_file():
+            local_nodes = profile_store.load_local_profiles(
+                db_path,
+                vless_only=False,
+                max_items=max_local,
+                shuffle=False,
+                excluded_countries=self.excluded_countries,
+            )
+
+        seen_eps: set[tuple[str, str, int, str, str]] = set()
+        seen_tags: set[str] = set()
+        combined: list[dict[str, Any]] = []
+        for entry in list(sub_nodes) + list(local_nodes):
+            ob = entry.get("outbound")
+            if not isinstance(ob, dict):
+                continue
+            tag = str(entry.get("tag") or ob.get("tag") or "").strip()
+            if not tag or tag in seen_tags:
+                continue
+            ep = profile_store.endpoint_key(ob)
+            if ep in seen_eps:
+                continue
+            seen_eps.add(ep)
+            seen_tags.add(tag)
+            combined.append(entry)
+        return combined
+
+    def has_proxy_nodes(self) -> bool:
+        if subscriptions.get_all_nodes(excluded_countries=self.excluded_countries):
+            return True
+        db_path, _ = get_local_profiles_db()
+        return bool(db_path is not None and db_path.is_file())
 
     # ---- Mode boot
 
@@ -926,17 +1215,22 @@ class Rotator:
         self.pm.stop("usque")
         self.pm.stop("warp_relay")
         self.ensure_hops_fresh()
-        if not USQUE_CFG.is_file():
+        usque_cfg = paths.build_paths()["USQUE_CFG"]
+        paths.seed_file_from_legacy(usque_cfg, "usque-config.json")
+        if not usque_cfg.is_file():
             if not self.register_warp_account():
                 log("[warn] Failed to register initial WARP account.", "yellow")
                 return False
         self.relay_idx = 0
-        self.start_warp_relay(self.relay_hops[0])
-        self.start_usque()
         try:
+            if not self.start_warp_relay(self.relay_hops[0]):
+                return False
+            if not self.start_usque():
+                self.pm.stop("warp_relay")
+                return False
             self.start_singbox(mode="warp")
         except RuntimeError as exc:
-            log(f"[warn] WARP sing-box startup failed: {exc}", "yellow")
+            log(f"[warn] WARP startup failed: {exc}", "yellow")
             self.pm.stop("usque")
             self.pm.stop("warp_relay")
             return False
@@ -947,61 +1241,72 @@ class Rotator:
         return True
 
     def _sweep_live_vless(self, entries: list[dict[str, Any]], timeout_ms: int = 4000) -> list[dict[str, Any]]:
-        """Concurrently probe all loaded Throne nodes via Clash API delay endpoint."""
+        """Concurrently probe loaded nodes via Core API, recording latency and keeping offline nodes."""
         if not entries:
             return []
-        q = urllib.parse.urlencode({"url": "https://opencode.ai/zen/v1/models", "timeout": str(timeout_ms)})
+        results = health_check.check_nodes(
+            entries,
+            url="https://opencode.ai/zen/v1/models",
+            timeout_ms=timeout_ms,
+            max_workers=min(32, len(entries)),
+            core_api_port=CORE_API_PORT,
+        )
+        updated = health_check.apply_health_results(entries, results)
+        alive = [e for e in updated if e.get("live")]
+        offline = [e for e in updated if not e.get("live")]
+        alive.sort(key=lambda e: int(e.get("latency") or 999999))
+        return alive + offline
 
-        def _probe(entry: dict[str, Any]) -> tuple[int, dict[str, Any]] | None:
-            tag = entry["outbound"]["tag"]
-            code, body = clash_api_request(
-                "GET",
-                f"/proxies/{urllib.parse.quote(tag, safe='')}/delay?{q}",
-                timeout=(timeout_ms / 1000.0) + 1.5,
-            )
-            if code == 200:
-                try:
-                    delay = int(json.loads(body).get("delay", 9999))
-                except Exception:
-                    delay = 9999
-                return (delay, entry)
-            return None
-
-        alive: list[tuple[int, dict[str, Any]]] = []
-        with ThreadPoolExecutor(max_workers=min(32, len(entries))) as pool:
-            for res in pool.map(_probe, entries):
-                if res is not None:
-                    alive.append(res)
-        alive.sort(key=lambda x: x[0])
-        return [e for _, e in alive]
-
-    def boot_vless(self) -> bool:
+    def boot_vless(
+        self,
+        *,
+        target_tag: str | None = None,
+        skip_sweep: bool = False,
+        entries: list[dict[str, Any]] | None = None,
+    ) -> bool:
         self.active_mode = "vless"
         self.pm.stop("sing-box")
         self.pm.stop("usque")
         self.pm.stop("warp_relay")
-        log(f"[vless] Loading VLESS/Reality & working profiles from {THRONE_DB} (read-only)...", "cyan")
-        raw_entries = throne_vless.load_throne_outbounds(THRONE_DB, vless_only=False, max_items=120, shuffle=True)
+        log("[vless] Loading proxy pool (subscriptions + local store)...", "cyan")
+        raw_entries = list(entries) if entries is not None else self.load_proxy_entries()
+        if target_tag and not any((e.get("tag") or e.get("outbound", {}).get("tag")) == target_tag for e in raw_entries):
+            # Include disabled/excluded target node if user explicitly asked for it
+            all_sub = subscriptions.get_all_nodes(excluded_countries=[], include_disabled=True)
+            for e in all_sub:
+                if (e.get("tag") or e.get("outbound", {}).get("tag")) == target_tag:
+                    raw_entries.insert(0, e)
+                    break
+
         if not raw_entries:
-            log("[err] No usable profiles found in Throne database.", "red")
+            log("[err] No usable proxy profiles found.", "red")
             return False
         valid = validate_vless_entries(raw_entries, use_tun=self.use_tun)
         if not valid:
-            log("[err] No Throne profiles passed sing-box check.", "red")
+            log("[err] No proxy profiles passed sing-box check.", "red")
             return False
         self.vless_entries = valid
         self.vless_idx = -1
         try:
-            self.start_singbox(mode="vless", vless_entries=self.vless_entries)
+            self.start_singbox(mode="vless", vless_entries=self.vless_entries, default_tag=target_tag)
         except RuntimeError as exc:
-            log(f"[err] Throne VLESS sing-box startup failed: {exc}", "red")
+            log(f"[err] Proxy sing-box startup failed: {exc}", "red")
             return False
-        log(f"[vless] Sweeping {len(self.vless_entries)} nodes in parallel for live opencode.ai reachability...", "cyan")
-        live = self._sweep_live_vless(self.vless_entries, timeout_ms=4000)
-        if live:
-            self.vless_entries = live
+
+        if skip_sweep:
             log(
-                f"[init] Throne VLESS + sing-box active ({len(live)} LIVE nodes ready, {'TUN' if self.use_tun else f'PROXY {PROXY_URL}'})",
+                f"[init] Proxy pool + sing-box active ({len(self.vless_entries)} nodes loaded, {'TUN' if self.use_tun else f'PROXY {PROXY_URL}'})",
+                "green",
+            )
+            return True
+
+        log(f"[vless] Sweeping {len(self.vless_entries)} nodes in parallel for live opencode.ai reachability...", "cyan")
+        swept = self._sweep_live_vless(self.vless_entries, timeout_ms=4000)
+        self.vless_entries = swept
+        live_cnt = sum(1 for e in swept if e.get("live"))
+        if live_cnt:
+            log(
+                f"[init] Proxy pool + sing-box active ({live_cnt} LIVE nodes ready, {'TUN' if self.use_tun else f'PROXY {PROXY_URL}'})",
                 "green",
             )
         else:
@@ -1029,7 +1334,7 @@ class Rotator:
         same_count = 0
         quota_fails = 0
         timeout_streak = 0
-        ru_skips = 0
+        excluded_skips = 0
         hops_tried = 0
         foreign_count = sum(1 for h in self.relay_hops if h != "direct")
 
@@ -1047,7 +1352,7 @@ class Rotator:
                 if self.refresh_hops():
                     timeout_streak = 0
                     hops_tried = 0
-                    ru_skips = 0
+                    excluded_skips = 0
                     foreign_count = sum(1 for h in self.relay_hops if h != "direct")
 
             if self.relay_hops:
@@ -1056,13 +1361,28 @@ class Rotator:
                 if hop != "direct":
                     hops_tried += 1
                 log(f"[warp {attempt}/{tries}] Trying WARP via {hop}...", "cyan")
-                self.start_warp_relay(hop)
+                try:
+                    if not self.start_warp_relay(hop):
+                        timeout_streak += 1
+                        continue
+                except RuntimeError as exc:
+                    log(f"[warp {attempt}/{tries}] Relay error: {exc}", "yellow")
+                    timeout_streak += 1
+                    continue
             else:
                 hop = "direct"
 
             self.pm.stop("usque")
             time.sleep(0.4)
-            self.start_usque()
+            try:
+                if not self.start_usque():
+                    timeout_streak += 1
+                    continue
+            except RuntimeError as exc:
+                log(f"[warp {attempt}/{tries}] usque error: {exc}", "yellow")
+                timeout_streak += 1
+                continue
+
             info = self.wait_warp_tunnel(seconds=14.0, via=hop)
             if not info:
                 log(f"[warp {attempt}/{tries}] Tunnel connect timed out, trying next hop...", "yellow")
@@ -1071,9 +1391,9 @@ class Rotator:
             timeout_streak = 0
             drop_connections()
 
-            if info.loc == "RU" and ru_skips < foreign_count:
-                ru_skips += 1
-                log(f"[warp {attempt}/{tries}] Landed on RU ({info.format()}), trying next hop...", "yellow")
+            if info.loc.upper() in self.excluded_countries and excluded_skips < max(1, foreign_count):
+                excluded_skips += 1
+                log(f"[warp {attempt}/{tries}] Landed on excluded loc={info.loc} ({info.format()}), trying next hop...", "yellow")
                 continue
 
             if info.block in tried:
@@ -1084,11 +1404,13 @@ class Rotator:
             same_count = 0
 
             if not do_quota:
+                self.last_quota = ("unknown", "skipped")
                 log(f"[warp] Switched to {info.format()}", "green")
                 return info
 
             log(f"[probe {attempt}/{tries}] Checking OpenCode quota on {info.format()}...", "cyan")
             kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+            self.last_quota = (kind, detail)
             log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
             if kind in ("ok", "capacity"):
                 return info
@@ -1111,9 +1433,9 @@ class Rotator:
             label = f"{tag} ({entry['name'][:36]})"
             log(f"[vless {attempt}/{tries}] Switching to {label}...", "cyan")
 
-            code, body = clash_api_request("PUT", "/proxies/proxy", {"name": tag}, timeout=3.0)
+            code, body = core_api_request("PUT", "/proxies/proxy", {"name": tag}, timeout=3.0)
             if code not in (200, 204):
-                log(f"[vless {attempt}/{tries}] Clash API select failed ({code}): {body[:80]}", "yellow")
+                log(f"[vless {attempt}/{tries}] Core API select failed ({code}): {body[:80]}", "yellow")
                 continue
             drop_connections()
             time.sleep(0.3)
@@ -1123,7 +1445,7 @@ class Rotator:
                 log(f"[vless {attempt}/{tries}] Node {tag} timed out / dead, trying next...", "yellow")
                 continue
 
-            if info.loc in ("RU", "BY", "CN", "IR", "SY"):
+            if info.loc.upper() in self.excluded_countries:
                 log(f"[vless {attempt}/{tries}] Excluded loc={info.loc} ({info.format()}), skipping...", "yellow")
                 continue
 
@@ -1133,11 +1455,13 @@ class Rotator:
             tried.add(info.block)
 
             if not do_quota:
+                self.last_quota = ("unknown", "skipped")
                 log(f"[vless] Switched to {info.format()}", "green")
                 return info
 
             log(f"[probe {attempt}/{tries}] Checking OpenCode quota on {info.format()}...", "cyan")
             kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+            self.last_quota = (kind, detail)
             log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
             if kind in ("ok", "capacity"):
                 return info
@@ -1149,31 +1473,55 @@ class Rotator:
             res = self.rotate_warp(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
             if res:
                 return res
-            if self.requested_mode == "auto" and THRONE_DB.is_file():
-                log("[auto] WARP rotation did not yield clean quota; falling back to Throne VLESS!", "yellow")
+            if self.requested_mode == "auto" and self.has_proxy_nodes():
+                log("[auto] WARP rotation did not yield clean quota; falling back to proxy pool!", "yellow")
                 if self.boot_vless():
                     return self.rotate_vless(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
             return None
         return self.rotate_vless(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
 
-    def startup(self) -> ExitInfo | None:
+    def startup(self, *, node_tag: str | None = None) -> ExitInfo | None:
+        if node_tag:
+            self.active_mode = "vless"
+        elif self.requested_mode == "auto":
+            self.active_mode = "warp"
+        else:
+            self.active_mode = self.requested_mode
+
+        if node_tag:
+            if not self.boot_vless(target_tag=node_tag, skip_sweep=True):
+                return None
+            code, _ = core_api_request("PUT", "/proxies/proxy", {"name": node_tag}, timeout=3.0)
+            if code not in (200, 204):
+                return None
+            drop_connections()
+            info = get_exit_info(require_warp=False, via=node_tag, timeout=8)
+            if not info:
+                return None
+            if self.check_quota:
+                kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+                self.last_quota = (kind, detail)
+            return info
+
         if self.active_mode == "warp":
             if self.boot_warp():
                 info = self.wait_warp_tunnel(seconds=10.0, via=self.relay_hops[0] if self.relay_hops else "direct")
-                if info and info.loc != "RU":
+                if info and info.loc.upper() not in self.excluded_countries:
                     if not self.check_quota:
+                        self.last_quota = ("unknown", "skipped")
                         return info
                     log(f"[probe] Checking OpenCode quota on {info.format()}...", "cyan")
                     kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun)
+                    self.last_quota = (kind, detail)
                     log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
                     if kind in ("ok", "capacity"):
                         return info
                     log("[probe] Quota spent on initial IP; searching clean /64...", "yellow")
                     return self.rotate_until_quota(old_block=info.block)
-                log("[warn] Initial WARP hop timed out or landed on RU; rotating...", "yellow")
+                log("[warn] Initial WARP hop timed out or landed in excluded region; rotating...", "yellow")
                 return self.rotate_until_quota()
-            elif self.requested_mode == "auto" and THRONE_DB.is_file():
-                log("[auto] WARP boot failed; switching to Throne VLESS!", "yellow")
+            elif self.requested_mode == "auto" and self.has_proxy_nodes():
+                log("[auto] WARP boot failed; switching to proxy pool!", "yellow")
                 if self.boot_vless():
                     return self.rotate_vless()
             return None
@@ -1203,13 +1551,13 @@ class RawTerminal:
         self.old = None
 
     def __enter__(self) -> "RawTerminal":
-        if self.fd >= 0:
+        if self.fd >= 0 and termios is not None and tty is not None:
             self.old = termios.tcgetattr(self.fd)
             tty.setcbreak(self.fd)
         return self
 
     def __exit__(self, *args: Any) -> None:
-        if self.fd >= 0 and self.old is not None:
+        if self.fd >= 0 and self.old is not None and termios is not None:
             termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old)
 
     def read_key(self, timeout: float = 0.0) -> str | None:
@@ -1217,7 +1565,8 @@ class RawTerminal:
             if timeout > 0:
                 time.sleep(timeout)
             return None
-        r, _, _ = select.select([self.fd], [], [], timeout)
+        import select as _select
+        r, _, _ = _select.select([self.fd], [], [], timeout)
         if not r:
             return None
         try:
@@ -1230,7 +1579,7 @@ class RawTerminal:
 # --------------------------------------------------------------------------- Main
 
 def parse_args() -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="OpenCode WARP / Throne VLESS Linux Launcher & Rotator")
+    p = argparse.ArgumentParser(description="Shluz Linux Launcher & Rotator")
     p.add_argument("--mode", choices=["auto", "warp", "vless"], default="auto", help="Backend mode (default: auto)")
     tun_grp = p.add_mutually_exclusive_group()
     tun_grp.add_argument("--tun", action="store_true", help="Use sing-box TUN isolation (requires root/sudo)")
@@ -1243,12 +1592,13 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    paths.ensure_data_dirs()
     args = parse_args()
 
-    if args.tun and os.geteuid() != 0:
+    if args.tun and not IS_WINDOWS and os.geteuid() != 0:
         log("[err] --tun requires root privileges. Run with sudo or omit --tun for zero-root proxy mode.", "red")
         return 1
-    use_tun = True if args.tun else (False if args.no_tun else (os.geteuid() == 0))
+    use_tun = True if args.tun else (False if args.no_tun else ((not IS_WINDOWS) and os.geteuid() == 0))
 
     if not SING_BOX_BIN.is_file():
         log(f"[err] sing-box binary not found at {SING_BOX_BIN}", "red")
@@ -1270,7 +1620,7 @@ def main() -> int:
 
     try:
         log(
-            f"=== OpenCode WARP/VLESS Linux (mode={args.mode}, net={'TUN' if use_tun else 'PROXY'}, user={REAL_USER}) ===",
+            f"=== Shluz Linux (mode={args.mode}, net={'TUN' if use_tun else 'PROXY'}, user={REAL_USER}) ===",
             "cyan",
         )
         if not args.check_only and not args.no_app:
@@ -1337,7 +1687,7 @@ def main() -> int:
 
             print("", flush=True)
             print("============================================================", flush=True)
-            print(f"  OPENCODE LINUX ROTATOR [{rot.active_mode.upper()} | {'TUN' if use_tun else f'PROXY {PROXY_URL}'}]", flush=True)
+            print(f"  SHLUZ LINUX ROTATOR [{rot.active_mode.upper()} | {'TUN' if use_tun else f'PROXY {PROXY_URL}'}]", flush=True)
             print("  KEYS (EN/RU): [R] Rotate+Quota (no restart)  [C] Check quota", flush=True)
             print("                [X] Rotate+Restart OpenCode    [I] Show IP", flush=True)
             print("                [M] Switch WARP <-> VLESS      [U] Refresh hops/nodes", flush=True)
@@ -1355,7 +1705,7 @@ def main() -> int:
                     log(f"[info] Mode={rot.active_mode.upper()} | Exit: {e.format() if e else 'none'}", "cyan")
                 elif key == "M":
                     if rot.active_mode == "warp":
-                        log("[mode] Switching WARP -> Throne VLESS...", "cyan")
+                        log("[mode] Switching WARP -> VLESS proxy pool...", "cyan")
                         if rot.boot_vless():
                             new_e = rot.rotate_vless()
                             if new_e:
@@ -1363,7 +1713,7 @@ def main() -> int:
                                 clear_free_limit_banner()
                                 log(f"[OK] Switched to VLESS: {new_e.format()}", "green")
                     else:
-                        log("[mode] Switching Throne VLESS -> WARP...", "cyan")
+                        log("[mode] Switching VLESS proxy pool -> WARP...", "cyan")
                         if rot.boot_warp():
                             new_e = rot.rotate_warp()
                             if new_e:
@@ -1376,7 +1726,7 @@ def main() -> int:
                             log(f"[hops] Loaded {len(rot.relay_hops) - 1} foreign hops; ready for [R]/[X].", "green")
                     else:
                         if rot.boot_vless():
-                            log(f"[vless] Reloaded {len(rot.vless_entries)} Throne VLESS nodes; ready for [R]/[X].", "green")
+                            log(f"[vless] Reloaded {len(rot.vless_entries)} proxy nodes; ready for [R]/[X].", "green")
                 elif key == "C":
                     e = get_exit_info(require_warp=(rot.active_mode == "warp"), timeout=6)
                     log(f"[probe] Checking quota on {e.format() if e else 'none'}...", "cyan")
@@ -1408,7 +1758,6 @@ def main() -> int:
                     else:
                         log_pos = OPENCODE_LOG.stat().st_size if OPENCODE_LOG.is_file() else 0
 
-                # Watch opencode.log
                 if OPENCODE_LOG.is_file():
                     try:
                         size = OPENCODE_LOG.stat().st_size
@@ -1438,7 +1787,6 @@ def main() -> int:
                     except OSError:
                         pass
 
-                # Watch drafts.sqlite every 3 seconds
                 if (time.monotonic() - last_db_check >= 3.0) and (time.monotonic() - last_rotate > 15):
                     last_db_check = time.monotonic()
                     if has_free_limit_banner():
@@ -1461,7 +1809,7 @@ def main() -> int:
         log(f"[err] {exc}", "red")
         return 1
     finally:
-        log("[fin] Stopping OpenCode-WARP components...", "yellow")
+        log("[fin] Stopping Shluz components...", "yellow")
         rot.pm.stop_all()
         log("[fin] Stopped.", "gray")
 

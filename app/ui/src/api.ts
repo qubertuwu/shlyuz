@@ -26,6 +26,11 @@ export interface AppSettings {
   minimize_to_tray: boolean;
   notifications: boolean;
   autostart: boolean;
+  auto_connect: boolean;
+  auto_reset_quota: boolean;
+  last_mode?: "auto" | "warp" | "vless";
+  last_node_tag?: string;
+  favorite_tags: string[];
   excluded_countries: string[];
 }
 
@@ -36,6 +41,7 @@ export interface AppState {
   native_window: boolean;
   mode: "auto" | "warp" | "vless";
   active_mode: "warp" | "vless";
+  active_tag: string;
   use_tun: boolean;
   is_root: boolean;
   status: "idle" | "connecting" | "rotating" | "connected" | "quota-exhausted" | "error";
@@ -52,7 +58,7 @@ export interface AppState {
     free_limit_flag: boolean;
   };
   proxy_port: number;
-  clash_port: number;
+  core_api_port: number;
   settings: AppSettings;
   paths: Record<string, PathStatus>;
   recent_events: LogEntry[];
@@ -72,6 +78,13 @@ export interface MetricsPayload {
   history: MetricPoint[];
 }
 
+export interface NodeHealth {
+  status: "unchecked" | "checking" | "ok" | "timeout" | "error";
+  latency_ms: number | null;
+  checked_at: string | null;
+  error: string;
+}
+
 export interface VlessNode {
   tag: string;
   name: string;
@@ -80,6 +93,11 @@ export interface VlessNode {
   server: string;
   latency: number;
   live: boolean;
+  favorite: boolean;
+  source_type: "subscription" | "manual" | "local";
+  sub_id?: string;
+  sub_name?: string;
+  health?: NodeHealth;
 }
 
 export interface NodesResponse {
@@ -88,7 +106,34 @@ export interface NodesResponse {
   total: number;
   live_count: number;
   active_tag: string;
+  subscriptions_count?: number;
   nodes: VlessNode[];
+}
+
+export interface SubscriptionTraffic {
+  upload?: number;
+  download?: number;
+  total?: number;
+  expire?: number;
+}
+
+export interface SubscriptionItem {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  auto_update_hours: number;
+  last_updated: string;
+  last_error: string;
+  node_count: number;
+  live_count: number;
+  traffic?: SubscriptionTraffic | null;
+}
+
+export interface SubscriptionsResponse {
+  subscriptions: SubscriptionItem[];
+  manual_count: number;
+  total_nodes: number;
 }
 
 export interface HopEntry {
@@ -134,8 +179,23 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
   const res = await fetch(path, { ...init, headers });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return (await res.json()) as T;
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      data && typeof data === "object" && "error" in data && typeof (data as { error: unknown }).error === "string"
+        ? (data as { error: string }).error
+        : `HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data as T;
 }
 
 export function sendWindowAction(action: "drag" | "minimize" | "maximize" | "tray" | "close" | "quit"): void {
@@ -154,8 +214,10 @@ export const api = {
   getState: () => apiRequest<AppState>("/api/state"),
   getMetrics: () => apiRequest<MetricsPayload>("/api/metrics"),
   getNodes: () => apiRequest<NodesResponse>("/api/nodes"),
+  getSubscriptions: () => apiRequest<SubscriptionsResponse>("/api/subscriptions"),
   getHops: () => apiRequest<HopsResponse>("/api/hops"),
   getLogs: (stream: string) => apiRequest<LogsResponse>(`/api/logs?stream=${encodeURIComponent(stream)}`),
+
   rotate: (nodeTag?: string) =>
     apiRequest<{ ok: boolean; busy: boolean }>("/api/rotate", {
       method: "POST",
@@ -201,10 +263,77 @@ export const api = {
       method: "POST",
       body: JSON.stringify({}),
     }),
+
+  // Subscriptions
+  addSubscription: (payload: { name?: string; url?: string; raw_content?: string; check_health?: boolean }) =>
+    apiRequest<{ ok: boolean; subscription?: SubscriptionItem; error?: string }>("/api/subscriptions", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateSubscription: (
+    id: string,
+    patch: { name?: string; enabled?: boolean; auto_update_hours?: number; url?: string }
+  ) =>
+    apiRequest<{ ok: boolean; subscription?: SubscriptionItem; error?: string }>(
+      `/api/subscriptions/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      }
+    ),
+  deleteSubscription: (id: string) =>
+    apiRequest<{ ok: boolean; deleted?: boolean; error?: string }>(
+      `/api/subscriptions/${encodeURIComponent(id)}`,
+      { method: "DELETE" }
+    ),
+  refreshSubscription: (id: string, checkHealth = false) =>
+    apiRequest<{ ok: boolean; subscription?: SubscriptionItem; error?: string }>(
+      `/api/subscriptions/${encodeURIComponent(id)}/refresh`,
+      {
+        method: "POST",
+        body: JSON.stringify({ check_health: checkHealth }),
+      }
+    ),
+  refreshAllSubscriptions: () =>
+    apiRequest<{ ok: boolean; updated: number; errors: string[] }>("/api/subscriptions/refresh-all", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }),
+
+  // Node health checks & daily-use QoL
+  checkNodes: (payload?: { sub_id?: string; tags?: string[] }) =>
+    apiRequest<{ ok: boolean; busy?: boolean; checked?: number }>("/api/nodes/check", {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    }),
+  connectFastest: (subId?: string) =>
+    apiRequest<{ ok: boolean; tag?: string; latency_ms?: number; error?: string }>("/api/nodes/connect-fastest", {
+      method: "POST",
+      body: JSON.stringify(subId ? { sub_id: subId } : {}),
+    }),
+  toggleFavorite: (tag: string, favorite?: boolean) =>
+    apiRequest<{ ok: boolean; tag: string; favorite: boolean }>(
+      `/api/nodes/${encodeURIComponent(tag)}/favorite`,
+      {
+        method: "POST",
+        body: JSON.stringify(favorite === undefined ? {} : { favorite }),
+      }
+    ),
+
+  // Backup export / import
+  exportBackup: () => apiRequest<Record<string, unknown>>("/api/backup/export"),
+  importBackup: (bundle: Record<string, unknown>) =>
+    apiRequest<{ ok: boolean; error?: string }>("/api/backup/import", {
+      method: "POST",
+      body: JSON.stringify(bundle),
+    }),
+
   subscribeEvents: (
     onState: (s: AppState) => void,
     onLog: (l: LogEntry) => void,
-    onMetrics: (m: MetricsPayload) => void
+    onMetrics: (m: MetricsPayload) => void,
+    onNodes?: (n: NodesResponse) => void,
+    onSubscriptions?: (subs: SubscriptionsResponse) => void
   ): (() => void) => {
     const token = getToken();
     const url = token ? `/api/events?token=${encodeURIComponent(token)}` : "/api/events";
@@ -212,18 +341,42 @@ export const api = {
     es.addEventListener("state", (ev) => {
       try {
         onState(JSON.parse((ev as MessageEvent).data) as AppState);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     });
     es.addEventListener("log", (ev) => {
       try {
         onLog(JSON.parse((ev as MessageEvent).data) as LogEntry);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     });
     es.addEventListener("metrics", (ev) => {
       try {
         onMetrics(JSON.parse((ev as MessageEvent).data) as MetricsPayload);
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     });
+    if (onNodes) {
+      es.addEventListener("nodes", (ev) => {
+        try {
+          onNodes(JSON.parse((ev as MessageEvent).data) as NodesResponse);
+        } catch {
+          /* ignore */
+        }
+      });
+    }
+    if (onSubscriptions) {
+      es.addEventListener("subscriptions", (ev) => {
+        try {
+          onSubscriptions(JSON.parse((ev as MessageEvent).data) as SubscriptionsResponse);
+        } catch {
+          /* ignore */
+        }
+      });
+    }
     return () => es.close();
   },
 };

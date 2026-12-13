@@ -1,7 +1,7 @@
 """warp_relay.py - relay WARP MASQUE (162.159.198.2:443) via a foreign proxy hop or fragmented direct.
 
 Usage:
-    warp_relay.py <listen_port> <hop_spec> <dst_host> <dst_port>
+    warp_relay.py <listen_port> <hop_spec> <dst_host> <dst_port> [--log <path>]
 
 <hop_spec>:
     http://host:port    - HTTP CONNECT tunnel to dst_host:dst_port
@@ -19,17 +19,33 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-ROOT = Path(__file__).resolve().parent.parent
-LOG = ROOT / "logs" / "warp-relay.log"
-LOG.parent.mkdir(parents=True, exist_ok=True)
+SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import paths  # noqa: E402
+
 BUFSIZE = 65536
+_LOG_PATH: Path | None = None
+_LOG_LOCK = threading.Lock()
+
+
+def _resolve_log_path() -> Path:
+    if _LOG_PATH is not None:
+        return _LOG_PATH
+    return paths.build_paths()["LOGS_DIR"] / "warp-relay.log"
 
 
 def log(msg: str) -> None:
     line = f"{time.strftime('%H:%M:%S')} {msg}"
+    log_path = _resolve_log_path()
     try:
-        with LOG.open("a", encoding="utf-8") as fh:
-            fh.write(line + "\n")
+        with _LOG_LOCK:
+            paths.ensure_dir(log_path.parent)
+            paths.rotate_log_if_needed(log_path)
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            paths._chown_to_real_user(log_path)
     except OSError:
         pass
 
@@ -158,13 +174,21 @@ def handle(client: socket.socket, addr, hop_spec: str, dst_host: str, dst_port: 
 
 
 def main() -> int:
+    global _LOG_PATH
     if len(sys.argv) < 5:
-        print("usage: warp_relay.py <listen_port> <hop_spec> <dst_host> <dst_port>", file=sys.stderr)
+        print(
+            "usage: warp_relay.py <listen_port> <hop_spec> <dst_host> <dst_port> [--log <path>]",
+            file=sys.stderr,
+        )
         return 1
     lport = int(sys.argv[1])
     hop_spec = sys.argv[2].strip()
     dst_host = sys.argv[3].strip()
     dst_port = int(sys.argv[4])
+    if len(sys.argv) >= 7 and sys.argv[5] == "--log":
+        _LOG_PATH = Path(sys.argv[6]).expanduser()
+    elif len(sys.argv) >= 6 and sys.argv[5] and not sys.argv[5].startswith("-"):
+        _LOG_PATH = Path(sys.argv[5]).expanduser()
 
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

@@ -1,0 +1,38 @@
+port: 7890
+mode: rule
+proxies:
+  - name: "DE YAML Frankfurt"
+    type: vless
+    server: de-yaml.example.invalid
+    port: 443
+    uuid: 44444444-4444-4444-8444-444444444444
+    network: tcp
+    tls: true
+    servername: de-yaml.example.invalid
+  - name: "NL YAML Amsterdam"
+    type: trojan
+    server: nl-yaml.example.invalid
+    port: 443
+    password: yaml-trojan-pass
+    sni: nl-yaml.example.invalid
+  - name: "FI YAML Helsinki"
+    type: ss
+    server: fi-yaml.example.invalid
+    port: 8388
+    cipher: aes-256-gcm
+    password: yaml-ss-pass
+  - name: "US YAML NewYork"
+    type: vmess
+    server: us-yaml.example.invalid
+    port: 443
+    uuid: 55555555-5555-4555-8555-555555555555
+    alterId: 0
+    cipher: auto
+    tls: true
+    network: ws
+  - name: "PL YAML Warsaw"
+    type: hysteria2
+    server: pl-yaml.example.invalid
+    port: 443
+    password: yaml-hy2-pass
+    sni: pl-yaml.example.invalid

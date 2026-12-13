@@ -1,57 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="282" viewBox="0 0 1280 282" role="img" aria-label="SUPPORTED PLATFORMS &amp; PACKAGES">
-  <title>SUPPORTED PLATFORMS &amp; PACKAGES</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="282" viewBox="0 0 1280 282" role="img" aria-label="SUPPORTED PLATFORMS · 64-BIT &amp; 32-BIT">
+  <title>SUPPORTED PLATFORMS · 64-BIT &amp; 32-BIT</title>
   <defs>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#262A2F" stroke-width="0.6" stroke-opacity="0.35"/>
+    <pattern id="dotgrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.85" fill="#32323C" fill-opacity="0.45"/>
     </pattern>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E0A458"/>
+    <linearGradient id="top-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.045"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <marker id="arr-silver" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#C8C8D2"/>
     </marker>
     <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8A9099"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#848492"/>
     </marker>
     <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6DBE8C"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#4ADE80"/>
     </marker>
     <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E06C5F"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#F87171"/>
     </marker>
   </defs>
-  <rect width="1280" height="282" rx="16" fill="#0E0F11"/>
-  <rect width="1280" height="282" rx="16" fill="url(#grid)"/>
-  <rect x="0.5" y="0.5" width="1279" height="281" rx="15.5" fill="none" stroke="#262A2F"/>
+  <rect width="1280" height="282" rx="18" fill="#0A0A0C"/>
+  <rect width="1280" height="282" rx="18" fill="url(#dotgrid)"/>
+  <rect x="0.5" y="0.5" width="1279" height="281" rx="17.5" fill="none" stroke="#23232A"/>
 
-  <text x="40" y="42" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" letter-spacing="1.2">SUPPORTED PLATFORMS &amp; PACKAGES</text>
-  <text x="40" y="68" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="600">Prebuilt binaries published to GitHub Releases for all major Linux distros and Windows x64</text>
-  <rect x="40.0" y="96" width="226" height="154" rx="12" fill="#15171A" stroke="#262A2F" stroke-opacity="1"/>
-  <text x="58.0" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Arch / CachyOS</text>
-  <text x="58.0" y="152" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.pkg.tar.zst</text>
-  <text x="58.0" y="176" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">Manjaro · EndeavourOS</text>
-  <rect x="54.0" y="200" width="198" height="32" rx="7" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="64.0" y="220" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">pacman -U shlyuz*.zst</text>
-  <rect x="283.5" y="96" width="226" height="154" rx="12" fill="#15171A" stroke="#262A2F" stroke-opacity="1"/>
-  <text x="301.5" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Debian / Ubuntu</text>
-  <text x="301.5" y="152" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.deb (amd64)</text>
-  <text x="301.5" y="176" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">Linux Mint · Pop!_OS</text>
-  <rect x="297.5" y="200" width="198" height="32" rx="7" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="307.5" y="220" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">apt install ./shlyuz*.deb</text>
-  <rect x="527.0" y="96" width="226" height="154" rx="12" fill="#15171A" stroke="#262A2F" stroke-opacity="1"/>
-  <text x="545.0" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Fedora / RHEL</text>
-  <text x="545.0" y="152" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.rpm (x86_64)</text>
-  <text x="545.0" y="176" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">openSUSE · AlmaLinux</text>
-  <rect x="541.0" y="200" width="198" height="32" rx="7" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="551.0" y="220" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">dnf install ./shlyuz*.rpm</text>
-  <rect x="770.5" y="96" width="226" height="154" rx="12" fill="#15171A" stroke="#262A2F" stroke-opacity="1"/>
-  <text x="788.5" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Any Linux</text>
-  <text x="788.5" y="152" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.tar.gz + install.sh</text>
-  <text x="788.5" y="176" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">NixOS · Void · Gentoo</text>
-  <rect x="784.5" y="200" width="198" height="32" rx="7" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="794.5" y="220" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">./install.sh</text>
-  <rect x="1014.0" y="96" width="226" height="154" rx="12" fill="#15171A" stroke="#E0A458" stroke-opacity="0.6"/>
-  <text x="1032.0" y="128" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Windows 10 / 11</text>
-  <text x="1032.0" y="152" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.exe + portable.zip</text>
-  <text x="1032.0" y="176" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">WebView2 · PyInstaller</text>
-  <rect x="1028.0" y="200" width="198" height="32" rx="7" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="1038.0" y="220" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11.5">shlyuz-windows-x64.exe</text>
+  <text x="40" y="42" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12" letter-spacing="1.2">SUPPORTED PLATFORMS · 64-BIT &amp; 32-BIT</text>
+  <text x="40" y="68" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="600">Prebuilt releases for all major Linux distributions and Windows (x64, x86 32-bit, ARM)</text>
+  <rect x="40.0" y="96" width="226" height="154" rx="12" fill="#131317" stroke="#23232A"/>
+  <text x="58.0" y="128" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Arch / CachyOS</text>
+  <text x="58.0" y="152" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.pkg.tar.zst (any)</text>
+  <text x="58.0" y="176" fill="#848492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">64-bit · Arch32 · Manjaro</text>
+  <rect x="54.0" y="200" width="198" height="32" rx="7" fill="#0A0A0C" stroke="#23232A"/>
+  <text x="62.0" y="220" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">pacman -U shluz*.zst</text>
+  <rect x="283.5" y="96" width="226" height="154" rx="12" fill="#131317" stroke="#23232A"/>
+  <text x="301.5" y="128" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Debian / Ubuntu</text>
+  <text x="301.5" y="152" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.deb (all)</text>
+  <text x="301.5" y="176" fill="#848492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">amd64 · i386 · arm64</text>
+  <rect x="297.5" y="200" width="198" height="32" rx="7" fill="#0A0A0C" stroke="#23232A"/>
+  <text x="305.5" y="220" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">apt install ./shluz*.deb</text>
+  <rect x="527.0" y="96" width="226" height="154" rx="12" fill="#131317" stroke="#23232A"/>
+  <text x="545.0" y="128" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Fedora / RHEL</text>
+  <text x="545.0" y="152" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.rpm (noarch)</text>
+  <text x="545.0" y="176" fill="#848492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">openSUSE · AlmaLinux</text>
+  <rect x="541.0" y="200" width="198" height="32" rx="7" fill="#0A0A0C" stroke="#23232A"/>
+  <text x="549.0" y="220" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">dnf install ./shluz*.rpm</text>
+  <rect x="770.5" y="96" width="226" height="154" rx="12" fill="#131317" stroke="#23232A"/>
+  <text x="788.5" y="128" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Any Linux</text>
+  <text x="788.5" y="152" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.tar.gz (x64 / i686)</text>
+  <text x="788.5" y="176" fill="#848492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">NixOS · Void · Gentoo</text>
+  <rect x="784.5" y="200" width="198" height="32" rx="7" fill="#0A0A0C" stroke="#23232A"/>
+  <text x="792.5" y="220" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">./install.sh</text>
+  <rect x="1014.0" y="96" width="226" height="154" rx="12" fill="#131317" stroke="#32323C"/>
+  <text x="1032.0" y="128" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="15.5" font-weight="700">Windows 10 / 11</text>
+  <text x="1032.0" y="152" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="12.5" font-weight="600">.exe (x64 + x86)</text>
+  <text x="1032.0" y="176" fill="#848492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="12">WebView2 · Portable ZIP</text>
+  <rect x="1028.0" y="200" width="198" height="32" rx="7" fill="#0A0A0C" stroke="#23232A"/>
+  <text x="1036.0" y="220" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="11">Shluz-win64 / win32.exe</text>
 
 </svg>

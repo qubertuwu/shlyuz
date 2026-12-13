@@ -1,67 +1,72 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Shlyuz — OpenCode WARP &amp; VLESS Tunnel Controller">
-  <title>Shlyuz — OpenCode WARP &amp; VLESS Tunnel Controller</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Shluz — Desktop VPN &amp; Subscription Controller for OpenCode">
+  <title>Shluz — Desktop VPN &amp; Subscription Controller for OpenCode</title>
   <defs>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#262A2F" stroke-width="0.6" stroke-opacity="0.35"/>
+    <pattern id="dotgrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.85" fill="#32323C" fill-opacity="0.45"/>
     </pattern>
-    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E0A458"/>
+    <linearGradient id="top-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.045"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <marker id="arr-silver" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#C8C8D2"/>
     </marker>
     <marker id="arr-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#8A9099"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#848492"/>
     </marker>
     <marker id="arr-ok" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#6DBE8C"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#4ADE80"/>
     </marker>
     <marker id="arr-err" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#E06C5F"/>
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#F87171"/>
     </marker>
   </defs>
-  <rect width="1280" height="640" rx="16" fill="#0E0F11"/>
-  <rect width="1280" height="640" rx="16" fill="url(#grid)"/>
-  <rect x="0.5" y="0.5" width="1279" height="639" rx="15.5" fill="none" stroke="#262A2F"/>
+  <rect width="1280" height="640" rx="18" fill="#0A0A0C"/>
+  <rect width="1280" height="640" rx="18" fill="url(#dotgrid)"/>
+  <rect x="0.5" y="0.5" width="1279" height="639" rx="17.5" fill="none" stroke="#23232A"/>
 
-  <rect x="72" y="76" width="10" height="10" rx="2" fill="#E0A458"/>
-  <text x="94" y="86" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="15" letter-spacing="1.6">GITHUB.COM/QUBERTUWU/SHLYUZ · MIT LICENSE</text>
+  <rect x="72" y="68" width="440" height="30" rx="15" fill="#131317" stroke="#23232A"/>
+  <circle cx="92" cy="83" r="4" fill="#4ADE80"/>
+  <text x="108" y="88" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5" letter-spacing="1.2">SHLUZ · v2.1 · MIT · LINUX &amp; WINDOWS</text>
 
-  <g transform="translate(72,132) scale(0.7188)">
-    <rect width="128" height="128" rx="28" fill="#15171A" stroke="#262A2F" stroke-width="3"/>
-    <path d="M46 28H34C29.6 28 26 31.6 26 36V92C26 96.4 29.6 100 34 100H46" fill="none" stroke="#E6E8EA" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M82 28H94C98.4 28 102 31.6 102 36V92C102 96.4 98.4 100 94 100H82" fill="none" stroke="#E6E8EA" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M40 64H86" fill="none" stroke="#E0A458" stroke-width="8" stroke-linecap="round"/>
-    <path d="M72 48L88 64L72 80" fill="none" stroke="#E0A458" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(72,128) scale(0.7188)">
+    <rect x="2" y="2" width="124" height="124" rx="28" fill="#131317" stroke="#32323C" stroke-width="3"/>
+    <path d="M46 28H34C29.6 28 26 31.6 26 36V92C26 96.4 29.6 100 34 100H46" fill="none" stroke="#848492" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M82 28H94C98.4 28 102 31.6 102 36V92C102 96.4 98.4 100 94 100H82" fill="none" stroke="#848492" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M40 64H86" fill="none" stroke="#F4F4F6" stroke-width="8" stroke-linecap="round"/>
+    <path d="M72 48L88 64L72 80" fill="none" stroke="#F4F4F6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="192" y="204" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="78" font-weight="700" letter-spacing="-2">SHLYUZ</text>
-  <text x="72" y="274" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="26" font-weight="500">OpenCode WARP &amp; VLESS Tunnel Controller</text>
-  <text x="72" y="314" fill="#8A9099" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="19">Native desktop console for Linux &amp; Windows · IPv6 /64 &amp; Reality rotation · Live quota checks</text>
+  <text x="192" y="200" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="78" font-weight="700" letter-spacing="-2">Shluz</text>
+  <text x="72" y="268" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="25" font-weight="600">Native Desktop VPN &amp; Subscription Controller for OpenCode</text>
+  <text x="72" y="308" fill="#848492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="18.5">WARP IPv6 /64 &amp; VLESS Reality · Health Checks · Live Telemetry · 64-bit &amp; 32-bit</text>
 
   <!-- Route schematic card -->
-  <rect x="72" y="376" width="1136" height="142" rx="16" fill="#15171A" stroke="#262A2F"/>
-  <line x1="73" y1="377" x2="1207" y2="377" stroke="#FFFFFF" stroke-opacity="0.06"/>
+  <rect x="72" y="370" width="1136" height="148" rx="16" fill="#131317" stroke="#32323C"/>
+  <rect x="73" y="371" width="1134" height="32" rx="15" fill="url(#top-sheen)"/>
 
-  <rect x="108" y="410" width="212" height="74" rx="12" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="130" y="442" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">OpenCode</text>
-  <text x="130" y="467" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">Desktop / CLI</text>
+  <rect x="108" y="406" width="212" height="76" rx="12" fill="#0A0A0C" stroke="#23232A"/>
+  <text x="130" y="438" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">OpenCode</text>
+  <text x="130" y="463" fill="#848492" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">Desktop / CLI</text>
 
-  <line x1="320" y1="447" x2="394" y2="447" stroke="#E0A458" stroke-width="2.5" marker-end="url(#arr-amber)"/>
+  <line x1="320" y1="444" x2="394" y2="444" stroke="#C8C8D2" stroke-width="2.2" marker-end="url(#arr-silver)"/>
 
-  <rect x="402" y="410" width="216" height="74" rx="12" fill="#0E0F11" stroke="#262A2F"/>
-  <text x="424" y="442" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">sing-box</text>
-  <text x="424" y="467" fill="#E0A458" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">proxy :10808 | TUN</text>
+  <rect x="402" y="406" width="216" height="76" rx="12" fill="#0A0A0C" stroke="#32323C"/>
+  <text x="424" y="438" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">sing-box</text>
+  <text x="424" y="463" fill="#C8C8D2" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">Proxy :10808 | TUN</text>
 
-  <line x1="618" y1="447" x2="692" y2="447" stroke="#E0A458" stroke-width="2.5" marker-end="url(#arr-amber)"/>
+  <line x1="618" y1="444" x2="692" y2="444" stroke="#C8C8D2" stroke-width="2.2" marker-end="url(#arr-silver)"/>
 
-  <rect x="700" y="410" width="222" height="74" rx="12" fill="#0E0F11" stroke="#E0A458" stroke-opacity="0.65"/>
-  <text x="722" y="442" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">WARP / VLESS</text>
-  <text x="722" y="467" fill="#8A9099" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">usque · Reality</text>
+  <rect x="700" y="406" width="222" height="76" rx="12" fill="#0A0A0C" stroke="#32323C"/>
+  <text x="722" y="438" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">WARP / VLESS</text>
+  <text x="722" y="463" fill="#848492" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">Subscriptions + Check</text>
 
-  <line x1="922" y1="447" x2="988" y2="447" stroke="#6DBE8C" stroke-width="2.5" marker-end="url(#arr-ok)"/>
+  <line x1="922" y1="444" x2="988" y2="444" stroke="#4ADE80" stroke-width="2.2" marker-end="url(#arr-ok)"/>
 
-  <rect x="996" y="410" width="176" height="74" rx="12" fill="#0E0F11" stroke="#6DBE8C" stroke-opacity="0.65"/>
-  <text x="1018" y="442" fill="#E6E8EA" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">opencode.ai</text>
-  <text x="1018" y="467" fill="#6DBE8C" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">200 OK</text>
+  <rect x="996" y="406" width="176" height="76" rx="12" fill="#0A0A0C" stroke="#4ADE80" stroke-opacity="0.6"/>
+  <text x="1018" y="438" fill="#F4F4F6" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, sans-serif" font-size="17" font-weight="700">opencode.ai</text>
+  <text x="1018" y="463" fill="#4ADE80" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">200 OK</text>
 
   <!-- Bottom tags -->
-  <text x="72" y="576" fill="#5A6068" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="14">ARCH .pkg.tar.zst  ·  DEBIAN .deb  ·  FEDORA .rpm  ·  UNIVERSAL .tar.gz  ·  WINDOWS .exe</text>
+  <text x="72" y="576" fill="#848492" font-family="'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace" font-size="13.5">ARCH .pkg.tar.zst  ·  DEBIAN .deb  ·  FEDORA .rpm  ·  LINUX .tar.gz  ·  WINDOWS x64 &amp; x86 .exe</text>
 
 </svg>

@@ -1,4 +1,4 @@
-name: Release Packages (Linux All Distros + Windows EXE)
+name: Release Packages (Linux All Distros + Windows x64 & x86 32-bit)
 
 on:
   push:
@@ -33,25 +33,21 @@ jobs:
           name: ui-dist
           path: app/ui/dist
       - name: Install packaging tools
-        run: sudo apt-get update && sudo apt-get install -y rpm binutils zip
-      - name: Build universal tarball & .deb
+        run: sudo apt-get update && sudo apt-get install -y rpm binutils zip mingw-w64
+      - name: Build universal Linux tarball, .deb (all), and portable Windows launchers (x64 & x86 32-bit)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-2.0.0}"
+          VERSION="${VERSION:-2.1.0}"
           chmod +x packaging/deb/build-deb.sh packaging/build-all.sh
-          mkdir -p dist-packages
-          bash packaging/deb/build-deb.sh "$VERSION" "$PWD/dist-packages"
-          TMP="$(mktemp -d)"
-          mkdir -p "$TMP/shluz-$VERSION"
-          cp -a app warp scripts shluz.sh opencode-warp.sh stop-warp.sh install.sh LICENSE README.md "$TMP/shluz-$VERSION/"
-          rm -rf "$TMP/shluz-$VERSION/app/ui/node_modules" "$TMP/shluz-$VERSION/app/ui/src"
-          tar -czf "dist-packages/shluz-${VERSION}-linux-x86_64.tar.gz" -C "$TMP" "shluz-$VERSION"
-      - name: Build Fedora/RHEL/openSUSE .rpm
+          bash packaging/build-all.sh "$VERSION"
+      - name: Build Fedora/RHEL/openSUSE .rpm (noarch 64/32-bit)
         run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${VERSION:-2.1.0}"
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cp -a app warp scripts shluz.sh opencode-warp.sh stop-warp.sh ~/rpmbuild/SOURCES/
-          cp packaging/rpm/shlyuz.spec ~/rpmbuild/SPECS/
-          rpmbuild -bb ~/rpmbuild/SPECS/shlyuz.spec
+          cp -a app warp scripts shluz.sh stop-warp.sh ~/rpmbuild/SOURCES/
+          sed "s/^Version:.*/Version:        ${VERSION}/" packaging/rpm/shluz.spec > ~/rpmbuild/SPECS/shluz.spec
+          rpmbuild -bb ~/rpmbuild/SPECS/shluz.spec
           cp ~/rpmbuild/RPMS/*/*.rpm dist-packages/
       - uses: actions/upload-artifact@v4
         with:
@@ -60,6 +56,15 @@ jobs:
 
   build-windows:
     needs: build-ui
+    strategy:
+      matrix:
+        include:
+          - arch: x64
+            py_arch: x64
+            exe_name: Shluz-windows-x64
+          - arch: x86
+            py_arch: x86
+            exe_name: Shluz-windows-x86
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,12 +75,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          architecture: ${{ matrix.py_arch }}
       - name: Install PyInstaller & pywebview
         run: pip install pyinstaller pywebview
-      - name: Build standalone Shluz-windows-x64.exe
+      - name: Build standalone ${{ matrix.exe_name }}.exe
         run: |
           pyinstaller --noconfirm --onefile --windowed `
-            --name Shluz-windows-x64 `
+            --name ${{ matrix.exe_name }} `
             --add-data "app/ui/dist;app/ui/dist" `
             --add-data "app/icon.svg;app" `
             --add-data "app/icon.png;app" `
@@ -85,8 +91,8 @@ jobs:
             app/window.py
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-exe
-          path: dist/Shluz-windows-x64.exe
+          name: windows-exe-${{ matrix.arch }}
+          path: dist/${{ matrix.exe_name }}.exe
 
   publish-release:
     needs: [build-linux, build-windows]
@@ -99,7 +105,11 @@ jobs:
           path: release-assets
       - uses: actions/download-artifact@v4
         with:
-          name: windows-exe
+          name: windows-exe-x64
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-exe-x86
           path: release-assets
       - uses: softprops/action-gh-release@v2
         with:

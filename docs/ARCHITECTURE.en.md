@@ -1,59 +1,58 @@
-<p align="right">
-  <a href="ARCHITECTURE.md">Русский</a> · <strong>English</strong> · <a href="../README.en.md">README</a>
-</p>
-
-# Shlyuz Architecture
+# Shluz Architecture
 
 <p align="center">
-  <img src="assets/architecture-en.svg" width="100%" alt="Shlyuz 4-layer architecture" />
+  <img src="assets/architecture-en.svg" alt="Shluz Architecture" width="100%" />
 </p>
 
-## 1. Modules & Responsibilities
+## 1. Four-Layer Overview
 
-| Module | Role | Key Mechanisms |
+**Shluz** follows strict separation of concerns with zero Electron overhead:
+
+| Layer | Files | Responsibility |
 |---|---|---|
-| `app/window.py` | Native desktop host | `PyGObject` (`Gtk 3 + WebKit2 4.1`, `1120×720`, min `900×600`) on Linux; `pywebview` (WebView2) or `Edge --app` on Windows. Guarantees `action_stop()` on window close. |
-| `app/server.py` | Local HTTP + SSE bridge | Python stdlib `ThreadingHTTPServer` on `127.0.0.1:0` (ephemeral port). Per-session `secrets.token_urlsafe(24)` injected into `index.html`, serialized mutations via `_op_lock`. |
-| `app/ui/` | Frontend interface | React 19, TypeScript, Tailwind CSS v4, `motion`, `@phosphor-icons/react`, bundled `Geist` & `Geist Mono`. Zero runtime CDN dependencies. |
-| `warp/run.py` | Tunnel controller | `Rotator` and `ProcessManager`, dynamic `sing-box` config generation, live `test_quota()`, and `drafts.sqlite` `state.free-limit` clearing. |
-| `warp/scripts/` | Helper utilities | Read-only VLESS/Reality profile extractor, foreign WARP hop scanner (`refresh_hops.py`), and local relays (`warp_relay.py`, `api_relay.py`). |
+| **1. Desktop Shell & UI** | `app/window.py`, `app/ui/dist/` | Frameless native window (Linux: `GTK3 + WebKit2 4.1`, `AyatanaAppIndicator3` system tray; Windows 64/32-bit: `WebView2` / `pywebview`). Frontend built with React 19 + Tailwind CSS v4 + bundled **Inter** & **JetBrains Mono** fonts + Motion. |
+| **2. Local API Bridge** | `app/server.py` | Multi-threaded Python stdlib `ThreadingHTTPServer` bound strictly to `127.0.0.1` on an ephemeral port. Issues a per-session Bearer token (`secrets.token_urlsafe(24)`) injected via `<meta name="shluz-token">`. |
+| **3. Rotator & Subscriptions** | `warp/run.py`, `warp/scripts/subscriptions.py`, `warp/scripts/health_check.py`, `warp/scripts/profile_store.py`, `warp/scripts/paths.py` | Manages child process lifecycle (`ProcessManager`), persists settings, subscriptions, and health cache in user-writable XDG paths (`SHLUZ_DATA_DIR` / `XDG_DATA_HOME` / `XDG_CONFIG_HOME`), runs parallel node checks, and probes `opencode-cli` quota. |
+| **4. Tunnel Engines** | `warp/bin/sing-box`, `warp/bin/usque`, `warp/scripts/warp_relay.py`, `warp/scripts/api_relay.py` | Independent external binaries (`sing-box` for mixed proxy `:10808`, local **Core API** `:9091`, and optional `TUN`; `usque` for Cloudflare WARP MASQUE over foreign hops). |
 
----
+## 2. Writable State & Security
 
-## 2. State Machine
+- **User-Writable XDG Paths**: all mutable data (settings, subscriptions, health cache, runtime logs, PID tracking, generated configs) is stored under `$SHLUZ_DATA_DIR` (defaulting to `$XDG_DATA_HOME/shluz` / `~/.local/share/shluz` and `$XDG_CONFIG_HOME/shluz`), allowing system-wide read-only installation in `/usr/lib/shluz`.
+- **Loopback-Only Authenticated API**: every `/api/*` endpoint requires `Authorization: Bearer <token>` (or `?token=` for SSE `/api/events`).
+- **Scoped Process Management**: `ProcessManager` tracks and terminates only Shluz-spawned child PIDs, leaving all other system VPNs and network services untouched.
+- **Zero-Root Default**: Proxy mode isolates only OpenCode processes via `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, and `--proxy-server`.
 
-```text
-idle ──(rotate / start)──▶ connecting ──(proxy/TUN up)──▶ rotating (1..max_tries)
-  ▲                                                             │
-  │                                               ┌─────────────┴─────────────┐
-  │                                               ▼                           ▼
-(stop)                                       connected                 quota-exhausted
-  │                                               │                           │
-  └─────────────────────(error / stop)────────────┴───────(check / 429)───────┘
-```
+## 3. Subscriptions & Node Health Checks
 
-- **`idle`**: all child processes stopped; local ports `10808` and `9091` released.
-- **`connecting`**: starting `sing-box` (plus `usque` and `warp_relay` in WARP mode) and waiting for local TCP readiness.
-- **`rotating`**: iterating through candidates while streaming `attempt.current / attempt.max` over SSE.
-- **`connected`**: egress IP verified outside excluded countries and confirmed with a real `200 OK` quota probe.
-- **`quota-exhausted`**: `opencode-cli` reported a limit (`429 / free-limit`), exposing flag reset and immediate rotation.
-- **`error`**: port conflict, missing binaries, or exhausted candidates — surfaced cleanly inline without crashing the host.
+1. **Multi-Format Ingestion (`warp/scripts/subscriptions.py`)**: fetches remote HTTP/HTTPS URLs or imports raw text in Base64 (including unpadded URL-safe), URI lists (`vless://`, `trojan://`, `ss://`, `hy2://`), YAML, and JSON formats.
+2. **Deduplication & Geo Filtering**: deduplicates endpoints across sources, tags nodes by ISO country, and honors `excluded_countries` during auto-selection.
+3. **Parallel Health Checking (`warp/scripts/health_check.py`)**: checks reachability and latency (ms) concurrently, persists results across restarts, and broadcasts live updates via SSE (`nodes` and `subscriptions` events).
+4. **Core API (`127.0.0.1:9091`)**: drives instant outbound switching and real-time session traffic telemetry (`/api/metrics`).
 
----
+## 4. Traffic Path & Rotation Lifecycle
 
-## 3. Server-Sent Events Protocol (`/api/events`)
+<p align="center">
+  <img src="assets/traffic-flow-en.svg" alt="Shluz Traffic Flow" width="100%" />
+</p>
 
-Clients connect to `GET /api/events?token=<bearer>`. The server emits three frame types:
+<p align="center">
+  <img src="assets/rotation-cycle-en.svg" alt="Shluz Rotation Lifecycle" width="100%" />
+</p>
 
-1. `event: state` — complete `AppState` JSON snapshot upon connection and on every state or rotation-step transition.
-2. `event: log` — structured `{ ts, tag, text, tone }` object forwarded from `core.log()` with emoji sanitization.
-3. `: ping` — keepalive comment every 15 seconds.
+## 5. REST API & SSE Surface
 
----
-
-## 4. Security & Isolation Model
-
-1. **Localhost Boundary**: the HTTP/SSE bridge listens exclusively on `127.0.0.1` and rejects requests missing `Authorization: Bearer <token>` with `401 Unauthorized`.
-2. **Process Isolation**: `ProcessManager` spawns each engine in its own process group and records PIDs in `warp/logs/pids.json`. Shutdown sends `SIGTERM` only to tracked groups, leaving external VPN daemons untouched.
-3. **Read-Only Profile Ingestion**: local VLESS profile SQLite stores are opened strictly read-only and never modified.
-4. **Privilege Separation**: default proxy mode (`127.0.0.1:10808`) requires no root privileges. In `--tun` mode (`pkexec` / `sudo -E`), OpenCode Desktop is launched as `SUDO_USER` with restored `WAYLAND_DISPLAY`/`DISPLAY`/`XDG_RUNTIME_DIR`, and runtime files retain user ownership via `os.chown`.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/state` | Current tunnel status, mode, quota, ports (`proxy_port`, `core_api_port`), settings, and paths |
+| `GET` | `/api/metrics` | Download/upload throughput, ping latency, session totals, and sparkline history |
+| `GET` | `/api/nodes` | Combined subscription and local nodes with health status and favorite flags |
+| `GET` | `/api/subscriptions` | Configured subscriptions, live counts, error status, and traffic quotas |
+| `POST` | `/api/subscriptions` | Add subscription by URL or raw payload (`raw_content`) |
+| `PATCH` / `DELETE` | `/api/subscriptions/<id>` | Toggle enabled state, rename, or remove a subscription |
+| `POST` | `/api/subscriptions/<id>/refresh` | Refresh a subscription (`/refresh-all` for all) |
+| `POST` | `/api/nodes/check` | Concurrent health check across all nodes, a subscription, or selected tags |
+| `POST` | `/api/nodes/connect-fastest` | Connect to the lowest-latency healthy node respecting excluded countries |
+| `POST` | `/api/nodes/<tag>/favorite` | Pin or unpin a node as favorite |
+| `GET` / `POST` | `/api/backup/export` · `/api/backup/import` | Export or restore settings, subscriptions, and favorites as JSON |
+| `POST` | `/api/rotate` · `/api/check` · `/api/mode` · `/api/stop` | Trigger rotation, quota check, mode/TUN switching, or disconnect |
+| `GET` | `/api/events` | Server-Sent Events stream (`state`, `metrics`, `log`, `nodes`, `subscriptions`) |

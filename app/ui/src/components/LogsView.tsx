@@ -15,11 +15,19 @@ export function LogsView() {
   useEffect(() => {
     let active = true;
     const load = () => {
-      api.getLogs(stream).then((res) => { if (active) setLines(res.lines); }).catch(() => {});
+      api
+        .getLogs(stream)
+        .then((res) => {
+          if (active) setLines(res.lines);
+        })
+        .catch(() => {});
     };
     load();
     const id = setInterval(load, 2500);
-    return () => { active = false; clearInterval(id); };
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
   }, [stream]);
 
   const filtered = useMemo(() => {
@@ -32,37 +40,30 @@ export function LogsView() {
   }, [filtered, autoScroll]);
 
   return (
-    <section className="p-5 sm:p-6 flex flex-col gap-4 h-full max-w-[1160px]">
+    <section className="p-4 sm:p-6 flex flex-col gap-4 h-full max-w-[1160px]">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono-tech">
-          {STREAMS.map((s) => {
-            const active = s === stream;
-            return (
-              <button
-                key={s}
-                type="button"
-                onClick={() => setStream(s)}
-                className="px-3 py-1.5 rounded-[9px] border cursor-pointer transition-colors"
-                style={{
-                  borderColor: active ? "var(--silver)" : "var(--line)",
-                  color: active ? "var(--text)" : "var(--muted)",
-                  backgroundColor: active ? "var(--raised)" : "var(--surface)",
-                }}
-              >
-                {s}.log
-              </button>
-            );
-          })}
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight" style={{ color: "var(--text)" }}>
+            Журнал событий
+          </h1>
+          <p className="text-xs mt-0.5" style={{ color: "var(--muted)" }}>
+            Потоки диагностики туннеля и прокси-ядра
+          </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <MagnifyingGlass size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: "var(--faint)" }} />
+            <MagnifyingGlass
+              size={14}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: "var(--faint)" }}
+            />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Фильтр строк..."
+              aria-label="Фильтр строк журнала"
               className="pl-8 pr-3 py-1.5 text-xs rounded-[10px] border w-44"
               style={{ backgroundColor: "var(--surface)", borderColor: "var(--line)", color: "var(--text)" }}
             />
@@ -95,9 +96,30 @@ export function LogsView() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-1.5 text-xs font-mono-tech">
+        {STREAMS.map((s) => {
+          const active = s === stream;
+          return (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStream(s)}
+              className="px-3 py-1.5 rounded-[9px] border cursor-pointer transition-colors"
+              style={{
+                borderColor: active ? "var(--silver)" : "var(--line)",
+                color: active ? "var(--text)" : "var(--muted)",
+                backgroundColor: active ? "var(--raised)" : "var(--surface)",
+              }}
+            >
+              {s}.log
+            </button>
+          );
+        })}
+      </div>
+
       <pre
         ref={preRef}
-        className="card-mono flex-1 p-4 text-xs font-mono-tech leading-relaxed overflow-auto select-text max-h-[540px]"
+        className="card-mono flex-1 p-4 text-xs font-mono-tech leading-relaxed overflow-auto select-text max-h-[520px] whitespace-pre-wrap break-all"
         style={{ color: "var(--silver)" }}
       >
         {filtered.length ? filtered.join("\n") : "Лог пока пуст."}
