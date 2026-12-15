@@ -10,9 +10,22 @@ ICON_SVG_DIR="$PREFIX/share/icons/hicolor/scalable/apps"
 ICON_PNG_DIR="$PREFIX/share/icons/hicolor/256x256/apps"
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# Refuse to install from an uncommitted tree: mixing a new frontend with an old
+# backend produced a build that could not be reproduced from git.
+if git -C "$SRC_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+  if ! git -C "$SRC_DIR" diff --quiet || ! git -C "$SRC_DIR" diff --cached --quiet; then
+    echo "[shluz] ОТКАЗ: рабочее дерево грязное. Закоммить или переключись на ветку." >&2
+    echo "[shluz] Изменено файлов: $(git -C "$SRC_DIR" status --porcelain | wc -l)" >&2
+    exit 1
+  fi
+  echo "[shluz] Installing $(git -C "$SRC_DIR" describe --tags --always --dirty)"
+fi
+
 echo "[shluz] Installing to $SHARE_DIR ..."
 mkdir -p "$SHARE_DIR" "$BIN_DIR" "$APPS_DIR" "$ICON_SVG_DIR" "$ICON_PNG_DIR"
 
+# Drop stale bundles so the installed UI always matches the installed backend.
+rm -rf "$SHARE_DIR/app/ui/dist"
 cp -a "$SRC_DIR/app" "$SHARE_DIR/"
 cp -a "$SRC_DIR/warp" "$SHARE_DIR/"
 cp -a "$SRC_DIR/shluz.sh" "$SRC_DIR/opencode-warp.sh" "$SRC_DIR/stop-warp.sh" "$SHARE_DIR/"
