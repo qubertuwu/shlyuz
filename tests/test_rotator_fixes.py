@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import re
@@ -179,6 +180,99 @@ class TestRotatorFixes(IsolatedEnvMixin, unittest.TestCase):
         self.assertTrue(done.wait(timeout=2.0))
         t.join(timeout=1.0)
         self.assertNotEqual(worker_tid[0], caller_tid)
+
+    def test_dead_exit_memory_persists_and_prunes_expired(self) -> None:
+        store = paths.build_paths()["CFGS_DIR"] / "dead-exits.json"
+        core.mark_dead_exit("198.51.100.0/24", "quota", ttl=3600)
+        self.assertGreater(core.dead_exit_until("198.51.100.0/24"), time.time())
+        self.assertEqual(core.dead_exit_until(""), 0.0)
+        summary = core.dead_exits_summary()
+        self.assertEqual(summary["count"], 1)
+        self.assertEqual(summary["items"]["198.51.100.0/24"]["reason"], "quota")
+        self.assertTrue(store.is_file())
+
+        data = json.loads(store.read_text(encoding="utf-8"))
+        data["expired-block"] = {"until": time.time() - 10, "reason": "quota"}
+        store.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(core.dead_exit_until("expired-block"), 0.0)
+        self.assertEqual(core.dead_exits_summary()["count"], 1)
+        self.assertEqual(core.clear_dead_exits(), 1)
+        self.assertEqual(core.dead_exit_until("198.51.100.0/24"), 0.0)
+        self.assertEqual(core.dead_exits_summary()["count"], 0)
+
+    def test_tunnel_probe_and_measure_rtt_ms_helpers(self) -> None:
+        with (
+            mock.patch.object(core, "IS_WINDOWS", False),
+            mock.patch("shutil.which", return_value="/usr/bin/curl"),
+            mock.patch("subprocess.run", return_value=mock.MagicMock(stdout="204\n", returncode=0)) as run_mock,
+        ):
+            self.assertTrue(core.tunnel_probe(timeout=3))
+            args = run_mock.call_args.args[0]
+            self.assertIn("https://opencode.ai/zen/v1/models", args)
+            self.assertIn("-x", args)
+        with (
+            mock.patch.object(core, "IS_WINDOWS", False),
+            mock.patch("shutil.which", return_value="/usr/bin/curl"),
+            mock.patch("subprocess.run", return_value=mock.MagicMock(stdout="000", returncode=0)),
+        ):
+            self.assertFalse(core.tunnel_probe())
+        with (
+            mock.patch.object(core, "IS_WINDOWS", False),
+            mock.patch("shutil.which", return_value="/usr/bin/curl"),
+            mock.patch("subprocess.run", return_value=mock.MagicMock(stdout="0.123\n", returncode=0)),
+        ):
+            self.assertEqual(core.measure_rtt_ms(), 123)
+        with (
+            mock.patch.object(core, "IS_WINDOWS", False),
+            mock.patch("shutil.which", return_value="/usr/bin/curl"),
+            mock.patch("subprocess.run", side_effect=OSError("no curl")),
+        ):
+            self.assertIsNone(core.measure_rtt_ms())
+
+    def test_rotate_warp_skips_burned_exit_and_marks_quota_failure(self) -> None:
+        rot = core.Rotator(mode="warp", use_tun=False, max_tries=1, check_quota=True)
+        rot.relay_hops = ["direct"]
+        rot.relay_idx = -1
+        info = core.ExitInfo("203.0.113.7", "203.0.113.0", "FRA", "DE", "on", "direct")
+        with (
+            mock.patch.object(rot, "start_warp_relay", return_value=True),
+            mock.patch.object(rot, "start_usque", return_value=True),
+            mock.patch.object(rot, "wait_warp_tunnel", return_value=info),
+            mock.patch.object(core, "drop_connections"),
+            mock.patch.object(core, "test_quota", return_value=("quota", "free allowance spent")) as q_mock,
+        ):
+            self.assertIsNone(rot.rotate_warp())
+            self.assertEqual(q_mock.call_count, 1)
+            self.assertGreater(core.dead_exit_until("203.0.113.0"), time.time())
+            # The burned /64 is skipped cheaply on the next rotation without probing.
+            self.assertIsNone(rot.rotate_warp())
+            self.assertEqual(q_mock.call_count, 1)
+
+    def test_refresh_hops_uses_preproxy_only_when_tunnel_live(self) -> None:
+        rot = core.Rotator(mode="warp", use_tun=False, max_tries=1, check_quota=False)
+        fake_proc = mock.MagicMock()
+        fake_proc.poll.return_value = 0
+        fake_proc.communicate.return_value = ("", "")
+        fake_proc.returncode = 0
+        captured_env: list[dict[str, str]] = []
+
+        def _fake_popen(_cmd, **kwargs):
+            captured_env.append(kwargs.get("env") or {})
+            return fake_proc
+
+        with (
+            mock.patch.object(core.subprocess, "Popen", side_effect=_fake_popen),
+            mock.patch.object(rot, "load_relay_hops"),
+        ):
+            rot.pm.procs["sing-box"] = mock.MagicMock()
+            with mock.patch.object(core, "tunnel_probe", return_value=True):
+                self.assertTrue(rot.refresh_hops())
+            self.assertEqual(captured_env[-1].get("SHLUZ_PREPROXY"), core.PROXY_URL)
+            self.assertEqual(captured_env[-1].get("HTTPS_PROXY"), core.PROXY_URL)
+            with mock.patch.object(core, "tunnel_probe", return_value=False):
+                self.assertTrue(rot.refresh_hops())
+            self.assertNotIn("SHLUZ_PREPROXY", captured_env[-1])
+            self.assertNotIn("HTTPS_PROXY", captured_env[-1])
 
     def test_neutral_naming_audit_f15(self) -> None:
         self.assertFalse((SCRIPTS_DIR / "throne_vless.py").exists())

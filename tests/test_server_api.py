@@ -269,6 +269,7 @@ class TestServerAPI(IsolatedEnvMixin, unittest.TestCase):
                 mock.patch.object(core, "core_api_request", return_value=(204, "")) as api_mock,
                 mock.patch.object(core, "drop_connections"),
                 mock.patch.object(core, "get_exit_info", return_value=exit_obj),
+                mock.patch.object(core, "measure_rtt_ms", return_value=42),
             ):
                 ctrl.action_rotate(node_tag=tag)
                 deadline = time.monotonic() + 3.0
@@ -288,7 +289,10 @@ class TestServerAPI(IsolatedEnvMixin, unittest.TestCase):
                 ("capacity", "connected"),
                 ("ok", "connected"),
             ):
-                with mock.patch.object(core, "test_quota", return_value=(q_state, f"detail-{q_state}")):
+                with (
+                    mock.patch.object(core, "test_quota", return_value=(q_state, f"detail-{q_state}")),
+                    mock.patch.object(core, "measure_rtt_ms", return_value=42),
+                ):
                     ctrl.action_check()
                     deadline = time.monotonic() + 3.0
                     while ctrl.busy and time.monotonic() < deadline:
@@ -547,27 +551,28 @@ class TestServerAPI(IsolatedEnvMixin, unittest.TestCase):
             ctrl.active_mode = "vless"
             ctrl.started_at = time.time() - 10
 
-            # Unknown nodeTag in live mode must NOT corrupt ctrl.mode ("auto")
-            code_unk, _ = cli.post("/api/rotate", {"nodeTag": "nonexistent-live-tag"})
-            self.assertEqual(code_unk, 200)
-            deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline:
-                _, st = cli.get("/api/state")
-                if not st["busy"]:
-                    break
-                time.sleep(0.03)
-            self.assertEqual(st["mode"], "auto")
-            self.assertEqual(st["status"], "error")
+            with mock.patch.object(core, "measure_rtt_ms", return_value=42):
+                # Unknown nodeTag in live mode must NOT corrupt ctrl.mode ("auto")
+                code_unk, _ = cli.post("/api/rotate", {"nodeTag": "nonexistent-live-tag"})
+                self.assertEqual(code_unk, 200)
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline:
+                    _, st = cli.get("/api/state")
+                    if not st["busy"]:
+                        break
+                    time.sleep(0.03)
+                self.assertEqual(st["mode"], "auto")
+                self.assertEqual(st["status"], "error")
 
-            # B10: Rotate after error in auto mode with sing-box still in pm.procs MUST call startup()
-            code_rot, _ = cli.post("/api/rotate", {})
-            self.assertEqual(code_rot, 200)
-            deadline = time.monotonic() + 2.0
-            while time.monotonic() < deadline:
-                _, st = cli.get("/api/state")
-                if not st["busy"]:
-                    break
-                time.sleep(0.03)
+                # B10: Rotate after error in auto mode with sing-box still in pm.procs MUST call startup()
+                code_rot, _ = cli.post("/api/rotate", {})
+                self.assertEqual(code_rot, 200)
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline:
+                    _, st = cli.get("/api/state")
+                    if not st["busy"]:
+                        break
+                    time.sleep(0.03)
             fake_rot.startup.assert_called_once()
             fake_rot.rotate_until_quota.assert_not_called()
             self.assertEqual(st["status"], "connected")
@@ -624,6 +629,102 @@ class TestServerAPI(IsolatedEnvMixin, unittest.TestCase):
                         time.sleep(0.02)
             finally:
                 cli.httpd.controller.unsubscribe(q)
+        finally:
+            cli.close()
+
+
+    def test_new_settings_validation_and_entries_cache(self) -> None:
+        cli = ServerClient(demo=True)
+        try:
+            code, res = cli.post("/api/settings", {
+                "max_nodes": 500,
+                "auto_refresh_hops": False,
+                "hop_refresh_minutes": 60,
+                "quota_recheck_minutes": 30,
+            })
+            self.assertEqual(code, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["settings"]["max_nodes"], 500)
+            self.assertFalse(res["settings"]["auto_refresh_hops"])
+            self.assertEqual(res["settings"]["hop_refresh_minutes"], 60)
+            self.assertEqual(res["settings"]["quota_recheck_minutes"], 30)
+
+            for bad in (
+                {"max_nodes": 50},
+                {"max_nodes": True},
+                {"hop_refresh_minutes": 5},
+                {"quota_recheck_minutes": 2000},
+                {"auto_refresh_hops": "yes"},
+            ):
+                code_b, err = cli.post("/api/settings", bad)
+                self.assertEqual(code_b, 400, bad)
+                self.assertFalse(err["ok"])
+                self.assertIn("error", err)
+        finally:
+            cli.close()
+
+        ctrl = server.ShluzController(demo=False)
+        try:
+            with mock.patch.object(ctrl, "_build_combined_entries", return_value=[]) as build_mock:
+                ctrl._load_combined_entries()
+                ctrl._load_combined_entries()
+                self.assertEqual(build_mock.call_count, 1)
+                ctrl._invalidate_entries_cache()
+                ctrl._load_combined_entries()
+                self.assertEqual(build_mock.call_count, 2)
+                ctrl.settings["max_nodes"] = 600
+                ctrl._load_combined_entries()
+                self.assertEqual(build_mock.call_count, 3)
+        finally:
+            ctrl.shutdown()
+
+    def test_hops_check_and_refresh_all_endpoints(self) -> None:
+        cli = ServerClient(demo=True)
+        try:
+            ctrl = cli.httpd.controller
+            ctrl.exit_info["via"] = "http://20.235.56.94:8080"
+            fake_socket = mock.MagicMock()
+            fake_socket.create_connection.side_effect = OSError("refused")
+            with mock.patch.object(server, "socket", fake_socket):
+                code, res = cli.post("/api/hops/check", {})
+            self.assertEqual(code, 200)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["total"], 2)
+            self.assertEqual(res["alive"], 1)
+            current = next(h for h in res["hops"] if h["endpoint"] == "20.235.56.94:8080")
+            self.assertTrue(current["ok"])
+            self.assertEqual(current["note"], "используется сейчас")
+        finally:
+            cli.close()
+
+        cli = ServerClient(demo=False)
+        try:
+            ctrl = cli.httpd.controller
+            code_empty, empty = cli.post("/api/hops/check", {})
+            self.assertEqual(code_empty, 200)
+            self.assertFalse(empty["ok"])
+            self.assertEqual(empty["error"], "Список хопов пуст")
+
+            fake_rot = mock.MagicMock()
+            fake_rot.refresh_hops.return_value = True
+            checked: list[int] = []
+            with (
+                mock.patch.object(ctrl, "_ensure_rotator", return_value=fake_rot),
+                mock.patch.object(
+                    ctrl, "action_hops_check",
+                    side_effect=lambda: checked.append(1) or {"ok": True},
+                ),
+            ):
+                code, res = cli.post("/api/hops/refresh-all", {})
+                self.assertEqual(code, 200)
+                self.assertTrue(res["ok"])
+                self.assertFalse(res["busy"])
+                deadline = time.monotonic() + 2.0
+                while ctrl.busy and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertFalse(ctrl.busy)
+                fake_rot.refresh_hops.assert_called_once()
+                self.assertEqual(len(checked), 1)
         finally:
             cli.close()
 

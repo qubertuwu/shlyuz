@@ -200,6 +200,87 @@ def get_ip_block(ip: str) -> str:
     return ip
 
 
+# --------------------------------------------------------------------------- burned-exit memory
+#
+# OpenCode's free allowance is bound to the exit IP (and to the WARP /64 block).
+# Once a probe reports "quota"/"abuse" there is no point re-probing the same exit
+# during the next few hours, so remember it and skip it cheaply during rotation.
+
+DEAD_EXIT_TTL = 6 * 3600
+_DEAD_LOCK = threading.Lock()
+
+
+def _dead_exits_path() -> Path:
+    return CFGS_DIR / "dead-exits.json"
+
+
+def _load_dead_exits() -> dict[str, dict[str, Any]]:
+    path = _dead_exits_path()
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    now = time.time()
+    out: dict[str, dict[str, Any]] = {}
+    if isinstance(raw, dict):
+        for key, val in raw.items():
+            if not isinstance(val, dict):
+                continue
+            until = float(val.get("until") or 0)
+            if until > now:
+                out[str(key)] = {"until": until, "reason": str(val.get("reason") or "")}
+    return out
+
+
+def _save_dead_exits(data: dict[str, dict[str, Any]]) -> None:
+    path = _dead_exits_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        log(f"[cache] Could not persist burned exits: {exc}", "yellow")
+
+
+def dead_exit_until(block: str) -> float:
+    """Epoch until which this exit block is considered quota-burned (0 = usable)."""
+    key = str(block or "").strip()
+    if not key:
+        return 0.0
+    with _DEAD_LOCK:
+        data = _load_dead_exits()
+    item = data.get(key)
+    return float(item["until"]) if item else 0.0
+
+
+def mark_dead_exit(block: str, reason: str = "quota", ttl: float = DEAD_EXIT_TTL) -> None:
+    key = str(block or "").strip()
+    if not key:
+        return
+    until = time.time() + max(60.0, float(ttl))
+    with _DEAD_LOCK:
+        data = _load_dead_exits()
+        data[key] = {"until": until, "reason": reason}
+        _save_dead_exits(data)
+
+
+def clear_dead_exits() -> int:
+    with _DEAD_LOCK:
+        data = _load_dead_exits()
+        _save_dead_exits({})
+    return len(data)
+
+
+def dead_exits_summary() -> dict[str, Any]:
+    with _DEAD_LOCK:
+        data = _load_dead_exits()
+    return {
+        "count": len(data),
+        "items": {k: {"until": v["until"], "reason": v["reason"]} for k, v in data.items()},
+    }
+
+
 # --------------------------------------------------------------------------- discovery
 
 def find_opencode_app() -> Path | None:
@@ -842,54 +923,109 @@ def _terminate_popen(proc: subprocess.Popen[Any]) -> None:
             pass
 
 
+def tunnel_probe(timeout: int = 8, use_tun: bool = False) -> bool:
+    """Quick liveness check of the active exit (HTTP 200 from opencode.ai)."""
+    if IS_WINDOWS:
+        return True
+    curl = shutil.which("curl")
+    if not curl:
+        return True
+    cmd = [curl, "-s", "-o", os.devnull, "-w", "%{http_code}", "--max-time", str(timeout)]
+    if not use_tun:
+        cmd += ["-x", PROXY_URL]
+    cmd.append("https://opencode.ai/zen/v1/models")
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 4)
+        return (res.stdout or "").strip() in ("200", "204")
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def measure_rtt_ms(timeout: int = 6, use_tun: bool = False) -> int | None:
+    """Real round-trip time through the active exit, in milliseconds."""
+    if IS_WINDOWS:
+        return None
+    curl = shutil.which("curl")
+    if not curl:
+        return None
+    cmd = [curl, "-s", "-o", os.devnull, "-w", "%{time_total}", "--max-time", str(timeout)]
+    if not use_tun:
+        cmd += ["-x", PROXY_URL]
+    cmd.append("https://www.gstatic.com/generate_204")
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 4)
+        val = float((res.stdout or "").strip() or 0)
+        return int(val * 1000) if val > 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
 def test_quota(
     cli_bin: Path | None,
     *,
     use_tun: bool,
     cancel_event: threading.Event | None = None,
-    timeout_sec: float = 28.0,
+    timeout_sec: float = 8.0,
 ) -> tuple[str, str]:
     """Return (kind, detail) where kind in {'ok', 'capacity', 'quota', 'abuse', 'cancelled', 'error'}."""
     if cancel_event is not None and cancel_event.is_set():
         return "cancelled", "cancelled"
-    try:
-        curl_proc = subprocess.Popen(
-            [
-                "curl",
-                "-s",
-                "-o",
-                os.devnull,
-                "-w",
-                "%{http_code}",
-                "--max-time",
-                "5",
-                "-x",
-                PROXY_URL,
-                "https://opencode.ai/zen/v1/models",
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        c_deadline = time.monotonic() + 7.0
-        while curl_proc.poll() is None:
-            if cancel_event is not None and cancel_event.is_set():
-                _terminate_popen(curl_proc)
-                return "cancelled", "cancelled"
-            if time.monotonic() >= c_deadline:
-                _terminate_popen(curl_proc)
-                break
-            time.sleep(0.1)
-        c_out, _ = curl_proc.communicate(timeout=1.0) if curl_proc.poll() is not None else ("", "")
-        zen_code = (c_out or "").strip()
-    except Exception:
-        zen_code = "000"
+    # A single target can be blocked/slow on an otherwise healthy exit, so try
+    # several before declaring the tunnel dead (this used to mark good exits as
+    # unreachable and made the quota watcher spin).
+    targets = (
+        "https://www.gstatic.com/generate_204",
+        "https://cp.cloudflare.com/generate_204",
+        "https://api.ipify.org",
+    )
+    zen_code = "000"
+    for url in targets:
+        if cancel_event is not None and cancel_event.is_set():
+            return "cancelled", "cancelled"
+        try:
+            curl_proc = subprocess.Popen(
+                [
+                    "curl",
+                    "-s",
+                    "-o",
+                    os.devnull,
+                    "-w",
+                    "%{http_code}",
+                    "--max-time",
+                    "8",
+                    "-x",
+                    PROXY_URL,
+                    url,
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            c_deadline = time.monotonic() + 10.0
+            while curl_proc.poll() is None:
+                if cancel_event is not None and cancel_event.is_set():
+                    _terminate_popen(curl_proc)
+                    return "cancelled", "cancelled"
+                if time.monotonic() >= c_deadline:
+                    _terminate_popen(curl_proc)
+                    break
+                time.sleep(0.1)
+            c_out, _ = curl_proc.communicate(timeout=1.0) if curl_proc.poll() is not None else ("", "")
+            zen_code = (c_out or "").strip() or "000"
+        except Exception:
+            zen_code = "000"
+        if zen_code in ("200", "204"):
+            break
     if cancel_event is not None and cancel_event.is_set():
         return "cancelled", "cancelled"
-    if zen_code != "200":
-        return "error", f"opencode.ai unreachable (HTTP {zen_code})"
+    if zen_code not in ("200", "204"):
+        return "error", f"tunnel unreachable (last HTTP {zen_code})"
 
+    if not cli_bin or not cli_bin.is_file():
+        # The desktop app upgrades itself and removes the old cli/<version> dir,
+        # so a cached path can go stale after an update. Discover it again.
+        cli_bin = find_opencode_cli()
     if not cli_bin or not cli_bin.is_file():
         return "ok", "no CLI (HTTP 200 reachability OK)"
 
@@ -897,7 +1033,7 @@ def test_quota(
     probe_dir = paths.build_paths()["PROBE_DIR"]
     paths.ensure_dir(probe_dir)
     env = _user_env_for_app(use_tun=use_tun)
-    cmd = [str(cli_bin), "--standalone", "run", "--archived", "--title", "shluz-probe", "OK"]
+    cmd = [str(cli_bin), "--standalone", "run", "-m", "opencode/deepseek-v4.1-flash-free", "--archived", "--title", "shluz-probe", "OK"]
     if not IS_WINDOWS and os.geteuid() == 0 and real_uid != 0:
         cmd = ["sudo", "-u", real_user, "-E"] + cmd
 
@@ -912,7 +1048,7 @@ def test_quota(
             text=True,
         )
     except Exception as exc:
-        return "error", f"probe exec error: {exc}"
+        return "unknown", f"tunnel OK; probe exec error: {exc}"
 
     deadline = time.monotonic() + max(5.0, float(timeout_sec))
     while proc.poll() is None:
@@ -921,7 +1057,7 @@ def test_quota(
             return "cancelled", "cancelled"
         if time.monotonic() >= deadline:
             _terminate_popen(proc)
-            return "error", f"probe timed out after {int(timeout_sec)}s"
+            return "unknown", f"tunnel OK; probe timed out after {int(timeout_sec)}s"
         time.sleep(0.15)
 
     try:
@@ -939,7 +1075,7 @@ def test_quota(
     if proc.returncode == 0:
         return "ok", "200 OK"
     first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "no output")
-    return "error", f"probe exit={proc.returncode}: {first_line[:120]}"
+    return "unknown", f"tunnel OK; probe exit={proc.returncode}: {first_line[:120]}"
 
 
 # --------------------------------------------------------------------------- Rotator Controller
@@ -1037,6 +1173,20 @@ class Rotator:
         log("[hops] Fetching and testing fresh foreign WARP hops (~15-35s)...", "cyan")
         env = os.environ.copy()
         env["SHLUZ_DATA_DIR"] = str(paths.build_paths()["DATA_DIR"])
+        # Only route refresh_hops.py through the local tunnel if it is actually live;
+        # otherwise (e.g. when all WARP hops are dead) fall back to direct network
+        # so hop discovery does not deadlock on a broken proxy.
+        use_preproxy = "sing-box" in self.pm.procs and tunnel_probe(timeout=4, use_tun=self.use_tun)
+        if use_preproxy:
+            for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                        "http_proxy", "https_proxy", "all_proxy"):
+                env[key] = PROXY_URL
+            env["NO_PROXY"] = env["no_proxy"] = "127.0.0.1,localhost,::1"
+            env["SHLUZ_PREPROXY"] = PROXY_URL
+        else:
+            for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+                        "http_proxy", "https_proxy", "all_proxy", "SHLUZ_PREPROXY"):
+                env.pop(key, None)
         proc = subprocess.Popen(
             [sys.executable, str(script), "--out", str(hops_file), "--target", "30", "--exclude", excl],
             stdin=subprocess.DEVNULL,
@@ -1060,14 +1210,15 @@ class Rotator:
         if self.is_cancelled():
             return False
         paths._chown_to_real_user(hops_file)
-        self.last_hop_refresh = time.monotonic()
         for line in ((out_s or "") + "\n" + (err_s or "")).splitlines():
             s = line.strip()
             if s:
                 log(f"[hops] {s}", "green" if proc.returncode == 0 else "yellow")
         if proc.returncode == 0:
+            self.last_hop_refresh = time.monotonic()
             self.load_relay_hops()
             return True
+        self.last_hop_refresh = time.monotonic() - 540.0
         log("[warn] Could not refresh foreign hops; keeping existing list.", "yellow")
         return False
 
@@ -1079,7 +1230,7 @@ class Rotator:
             needs = True
         else:
             age_h = (time.time() - hops_file.stat().st_mtime) / 3600.0
-            if age_h > 48:
+            if age_h > 6:
                 needs = True
             else:
                 valid = sum(
@@ -1090,7 +1241,7 @@ class Rotator:
                 if valid < 3:
                     needs = True
         if needs:
-            log("[init] Foreign hops list missing or older than 48h; refreshing...", "yellow")
+            log("[init] Foreign hops list missing or older than 6h; refreshing...", "yellow")
             self.refresh_hops()
         self.load_relay_hops()
 
@@ -1522,6 +1673,13 @@ class Rotator:
                 log(f"[warp {attempt}/{tries}] Same /64 block ({info.block}), trying next hop...", "yellow")
                 same_count += 1
                 continue
+            burned_until = dead_exit_until(info.block)
+            if burned_until:
+                mins = max(1, int((burned_until - time.time()) // 60))
+                log(f"[warp {attempt}/{tries}] Exit {info.block} spent its free allowance recently, skipping probe (~{mins} min left)...", "yellow")
+                tried.add(info.block)
+                quota_fails += 1
+                continue
             tried.add(info.block)
             same_count = 0
 
@@ -1536,8 +1694,10 @@ class Rotator:
                 return None
             self.last_quota = (kind, detail)
             log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
-            if kind in ("ok", "capacity"):
+            if kind in ("ok", "capacity", "unknown"):
                 return info
+            if kind in ("quota", "abuse"):
+                mark_dead_exit(info.block, kind)
             quota_fails += 1
 
         return None
@@ -1630,6 +1790,12 @@ class Rotator:
             if info.block in tried_blocks and len(live_indices) > 1:
                 log(f"[vless {attempt}/{total_plan}] Duplicate IP/block ({info.block}), trying next...", "yellow")
                 continue
+            burned_until = dead_exit_until(info.block)
+            if burned_until:
+                mins = max(1, int((burned_until - time.time()) // 60))
+                tried_blocks.add(info.block)
+                log(f"[vless {attempt}/{total_plan}] Exit {info.block} spent its free allowance recently, skipping (~{mins} min left)...", "yellow")
+                continue
             tried_blocks.add(info.block)
 
             if not do_quota:
@@ -1643,8 +1809,10 @@ class Rotator:
                 return None
             self.last_quota = (kind, detail)
             log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
-            if kind in ("ok", "capacity"):
+            if kind in ("ok", "capacity", "unknown"):
                 return info
+            if kind in ("quota", "abuse"):
+                mark_dead_exit(info.block, kind)
 
         return None
 
@@ -1660,7 +1828,19 @@ class Rotator:
                 if self.boot_vless():
                     return self.rotate_vless(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
             return None
-        return self.rotate_vless(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
+        res = self.rotate_vless(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
+        if res or self.is_cancelled():
+            return res
+        if self.requested_mode == "auto" and not self.use_tun:
+            log("[auto] Proxy pool exhausted; trying WARP rescue!", "yellow")
+            prev_mode = self.active_mode
+            self.active_mode = "warp"
+            if self.boot_warp():
+                rescue = self.rotate_warp(old_block=old_block, max_tries=max_tries, check_quota=check_quota)
+                if rescue or self.is_cancelled():
+                    return rescue
+            self.active_mode = prev_mode
+        return None
 
     def startup(self, *, node_tag: str | None = None) -> ExitInfo | None:
         if self.is_cancelled():
@@ -1708,8 +1888,10 @@ class Rotator:
                         return None
                     self.last_quota = (kind, detail)
                     log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
-                    if kind in ("ok", "capacity"):
+                    if kind in ("ok", "capacity", "unknown"):
                         return info
+                    if kind in ("quota", "abuse"):
+                        mark_dead_exit(info.block, kind)
                     log("[probe] Quota spent on initial IP; searching clean /64...", "yellow")
                     return self.rotate_until_quota(old_block=info.block)
                 log("[warn] Initial WARP hop timed out or landed in excluded region; rotating...", "yellow")

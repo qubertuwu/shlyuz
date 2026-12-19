@@ -23,6 +23,7 @@ import re
 import shlex
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -73,6 +74,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "last_mode": "auto",
     "excluded_countries": ["RU", "BY", "CN", "IR", "SY"],
     "favorite_tags": [],
+    "max_nodes": 2500,
+    "auto_refresh_hops": True,
+    "hop_refresh_minutes": 180,
+    "quota_recheck_minutes": 0,
 }
 
 MAX_BODY_DEFAULT = 65536
@@ -140,6 +145,12 @@ def _normalize_settings(data: dict[str, Any]) -> dict[str, Any]:
         cfg["excluded_countries"] = _normalize_countries(data["excluded_countries"])
     if isinstance(data.get("favorite_tags"), list):
         cfg["favorite_tags"] = [str(t).strip() for t in data["favorite_tags"] if str(t).strip()]
+    if isinstance(data.get("auto_refresh_hops"), bool):
+        cfg["auto_refresh_hops"] = data["auto_refresh_hops"]
+    for key, lo, hi in (("max_nodes", 100, 20000), ("hop_refresh_minutes", 10, 1440), ("quota_recheck_minutes", 0, 1440)):
+        val = data.get(key)
+        if isinstance(val, int) and not isinstance(val, bool) and lo <= val <= hi:
+            cfg[key] = val
     return cfg
 
 
@@ -501,12 +512,24 @@ class ShluzController:
         self._task_gen = 0
         self._traffic_resp: Any = None
 
+        # Node list cache: rebuilding 1000+ profiles from SQLite on every request
+        # is what made the server list feel slow. Entries are cached briefly and
+        # invalidated explicitly after subscription / health changes.
+        self._entries_cache: list[dict[str, Any]] | None = None
+        self._entries_cache_at: float = 0.0
+        self._entries_cache_key: tuple[Any, ...] | None = None
+        self._entries_cache_lock = threading.Lock()
+        self._quota_watch_next_check: float = 0.0
+        self._hops_watch_next_check: float = 0.0
+
         self._orig_log = core.log
         self._hook_logging()
         self._seed_recent_logs()
         threading.Thread(target=self._telemetry_loop, daemon=True).start()
         if not self.demo:
             threading.Thread(target=self._quota_watcher_loop, daemon=True).start()
+            threading.Thread(target=self._hops_watcher_loop, daemon=True).start()
+            threading.Thread(target=self._tunnel_watch_loop, daemon=True).start()
             self.maybe_auto_connect()
 
     @staticmethod
@@ -684,6 +707,10 @@ class ShluzController:
 
             if triggered_reason:
                 last_trigger = time.monotonic()
+                block = str((self.exit_info or {}).get("block") or "")
+                if block:
+                    # Remember the burned exit so rotation does not probe it again soon.
+                    core.mark_dead_exit(block, "quota")
                 with self._lock:
                     self.quota["free_limit_flag"] = True
                     self.quota["status"] = "quota"
@@ -694,6 +721,122 @@ class ShluzController:
                 if auto_reset:
                     core.clear_free_limit_banner()
                     self.action_rotate(with_restart=auto_launch)
+                continue
+
+            # Proactive quota re-check: the log banner does not always appear (OpenCode
+            # Desktop may be closed), so verify the exit ourselves from time to time.
+            with self._lock:
+                recheck_min = float(self.settings.get("quota_recheck_minutes", 0) or 0)
+                rot = self.rotator
+                exit_block = str((self.exit_info or {}).get("block") or "")
+                st_now = self.status
+                busy_now = self.busy
+            if recheck_min <= 0 or st_now != "connected" or busy_now or not exit_block or rot is None:
+                continue
+            if time.monotonic() < self._quota_watch_next_check:
+                continue
+            self._quota_watch_next_check = time.monotonic() + recheck_min * 60.0
+            kind, detail = core.test_quota(rot.cli_bin, use_tun=rot.use_tun, timeout_sec=45.0)
+            rot.last_quota = (kind, detail)
+            with self._lock:
+                self.quota = {
+                    "status": kind,
+                    "detail": detail,
+                    "checked_at": time.strftime("%H:%M:%S"),
+                    "free_limit_flag": core.has_free_limit_banner(),
+                }
+            self._broadcast("state", self.get_state())
+            if kind in ("quota", "abuse", "limit"):
+                core.mark_dead_exit(exit_block, kind)
+                self._append_event({
+                    "ts": time.strftime("%H:%M:%S"),
+                    "tag": "[limit]",
+                    "text": f"Плановая проверка: лимит на {exit_block} ({detail})",
+                    "tone": "err",
+                })
+                with self._lock:
+                    self.status = "quota-exhausted"
+                self._broadcast("state", self.get_state())
+                self.notify("Shluz — Лимит квоты", f"{exit_block}: {detail}. Меняю выход…")
+                if auto_reset:
+                    core.clear_free_limit_banner()
+                    self.action_rotate(with_restart=auto_launch)
+
+    def _hops_watcher_loop(self) -> None:
+        """Refresh the WARP hop list periodically so relay servers rotate over time."""
+        next_try = 0.0
+        while not self._stop_telemetry.wait(60.0):
+            try:
+                # A failed refresh leaves hops.txt untouched, which would make
+                # the "file is older than N minutes" check true again one minute
+                # later and hammer the feeds (and the tunnel) in a tight loop.
+                if time.time() < next_try:
+                    continue
+                with self._lock:
+                    enabled = bool(self.settings.get("auto_refresh_hops", True))
+                    interval_min = float(self.settings.get("hop_refresh_minutes", 180) or 0)
+                    busy = self.busy
+                    rot = self.rotator
+                    st = self.status
+                if not enabled or interval_min <= 0 or busy or rot is None:
+                    continue
+                if st in ("connecting", "rotating"):
+                    continue
+                hops_file = paths.build_paths()["HOPS_FILE"]
+                if hops_file.is_file():
+                    age = time.time() - hops_file.stat().st_mtime
+                else:
+                    age = 10 ** 9
+                if age < interval_min * 60:
+                    continue
+                self._append_event({
+                    "ts": time.strftime("%H:%M:%S"),
+                    "tag": "[hops]",
+                    "text": "Плановое обновление списка WARP-хопов",
+                    "tone": "accent",
+                })
+                refreshed = rot.refresh_hops()
+                # Success -> wait the full interval; failure -> retry in 15 min.
+                next_try = time.time() + (interval_min * 60 if refreshed else 900)
+                if refreshed:
+                    self._broadcast("hops", self.get_hops())
+            except Exception as exc:
+                core.log(f"[hops] Auto refresh failed: {exc}", "yellow")
+
+    def _tunnel_watch_loop(self) -> None:
+        """Reconnect when the tunnel silently stops passing traffic."""
+        fails = 0
+        last_rotate = 0.0
+        while not self._stop_telemetry.wait(45.0):
+            try:
+                with self._lock:
+                    st = self.status
+                    busy = self.busy
+                    use_tun = self.use_tun
+                if st != "connected" or busy:
+                    fails = 0
+                    continue
+                if core.tunnel_probe(timeout=8, use_tun=use_tun):
+                    fails = 0
+                    continue
+                fails += 1
+                if fails < 3:
+                    continue
+                fails = 0
+                now_m = time.monotonic()
+                if now_m - last_rotate < 600.0:
+                    continue
+                last_rotate = now_m
+                self._append_event({
+                    "ts": time.strftime("%H:%M:%S"),
+                    "tag": "[watchdog]",
+                    "text": "Туннель не отвечает — переподключаю выход",
+                    "tone": "warn",
+                })
+                self.notify("Shluz — туннель не отвечает", "Переподключаю выход с доступной квотой")
+                self.action_rotate()
+            except Exception as exc:
+                core.log(f"[watchdog] {exc}", "yellow")
 
     def maybe_auto_connect(self) -> None:
         with self._lock:
@@ -878,7 +1021,7 @@ class ShluzController:
             active_tag = self.active_tag or ((self.exit_info or {}).get("via", "") if self.active_mode == "vless" else "")
             return {
                 "app_name": "Shluz",
-                "version": "2.1.2",
+                "version": "2.2.0",
                 "demo": self.demo,
                 "native_window": self.native_window,
                 "mode": self.mode,
@@ -904,10 +1047,35 @@ class ShluzController:
                 "recent_events": list(self._recent_events[:12]),
             }
 
+    def _invalidate_entries_cache(self) -> None:
+        with self._entries_cache_lock:
+            self._entries_cache = None
+            self._entries_cache_at = 0.0
+            self._entries_cache_key = None
+
     def _load_combined_entries(self, *, include_excluded: bool = False) -> list[dict[str, Any]]:
         with self._lock:
             excluded = [] if include_excluded else list(self.settings.get("excluded_countries", []))
             favs = set(self.settings.get("favorite_tags") or [])
+            max_nodes = int(self.settings.get("max_nodes", 2500) or 0)
+        cache_key: tuple[Any, ...] = (
+            tuple(sorted(str(c).upper() for c in excluded)),
+            tuple(sorted(favs)),
+            max_nodes,
+        )
+        now = time.monotonic()
+        with self._entries_cache_lock:
+            cached = self._entries_cache
+            if cached is not None and self._entries_cache_key == cache_key and (now - self._entries_cache_at) <= 15.0:
+                return cached
+        entries = self._build_combined_entries(excluded=excluded, favs=favs, max_nodes=max_nodes)
+        with self._entries_cache_lock:
+            self._entries_cache = entries
+            self._entries_cache_at = time.monotonic()
+            self._entries_cache_key = cache_key
+        return entries
+
+    def _build_combined_entries(self, *, excluded: list[str], favs: set[str], max_nodes: int) -> list[dict[str, Any]]:
         # Keep all enabled subscription/manual nodes visible in UI; local DB still filters excluded
         sub_nodes = subscriptions.get_all_nodes(excluded_countries=[], favorite_tags=favs)
 
@@ -918,7 +1086,7 @@ class ShluzController:
                 local_nodes = profile_store.load_local_profiles(
                     db_path,
                     vless_only=False,
-                    max_items=120,
+                    max_items=max_nodes,
                     shuffle=False,
                     excluded_countries=excluded,
                 )
@@ -1168,6 +1336,7 @@ class ShluzController:
             self._broadcast("subscriptions", self.get_subscriptions())
             return 502, {"ok": False, "error": str(exc)}
 
+        self._invalidate_entries_cache()
         clean_meta = {k: v for k, v in sub_meta.items() if k != "raw_snapshot"}
         self._append_event({
             "ts": time.strftime("%H:%M:%S"),
@@ -1208,6 +1377,7 @@ class ShluzController:
             self._broadcast("subscriptions", self.get_subscriptions())
             return 502, {"ok": False, "error": str(exc)}
 
+        self._invalidate_entries_cache()
         clean_meta = {k: v for k, v in sub_meta.items() if k != "raw_snapshot"}
         self._broadcast("subscriptions", self.get_subscriptions())
         self._broadcast("nodes", self.get_nodes())
@@ -1230,6 +1400,7 @@ class ShluzController:
             return {"ok": True, "updated": updated, "errors": []}
 
         updated, errors = subscriptions.refresh_all_subscriptions(excluded_countries=[])
+        self._invalidate_entries_cache()
         self._broadcast("subscriptions", self.get_subscriptions())
         self._broadcast("nodes", self.get_nodes())
         return {"ok": len(errors) == 0 or updated > 0, "updated": updated, "errors": errors}
@@ -1283,6 +1454,7 @@ class ShluzController:
         except ValueError as exc:
             return 400, {"ok": False, "error": str(exc)}
 
+        self._invalidate_entries_cache()
         clean_meta = {k: v for k, v in sub_meta.items() if k != "raw_snapshot"}
         self._broadcast("subscriptions", self.get_subscriptions())
         self._broadcast("nodes", self.get_nodes())
@@ -1401,6 +1573,7 @@ class ShluzController:
                 results = health_check.check_nodes(targets, core_api_port=core_api_port)
                 updated = health_check.apply_health_results(targets, results)
                 subscriptions.update_cached_nodes_health(updated)
+                self._invalidate_entries_cache()
 
                 if self.rotator and self.rotator.vless_entries:
                     by_tag = {str(u.get("tag")): u for u in updated}
@@ -1651,6 +1824,184 @@ class ShluzController:
                 pass
         return {"path": str(hops_file), "count": len(hops_list), "hops": hops_list}
 
+    def action_hops_check(self) -> dict[str, Any]:
+        """Probe every relay hop: TCP reachability plus a real request through the hop."""
+        hops = self.get_hops().get("hops") or []
+        if not hops:
+            return {"ok": False, "error": "Список хопов пуст", "hops": [], "alive": 0, "total": 0}
+
+        def _recv_exact(sock: socket.socket, size: int) -> bytes:
+            buf = b""
+            while len(buf) < size:
+                chunk = sock.recv(size - len(buf))
+                if not chunk:
+                    raise OSError("соединение закрыто")
+                buf += chunk
+            return buf
+
+        def _socks5_open(sock: socket.socket, host: str, port: int) -> None:
+            sock.sendall(b"\x05\x01\x00")
+            if _recv_exact(sock, 2)[1] != 0:
+                raise OSError("SOCKS5: отказ в авторизации")
+            name = host.encode("idna")
+            sock.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + int(port).to_bytes(2, "big"))
+            head = _recv_exact(sock, 4)
+            if head[1] != 0:
+                raise OSError(f"SOCKS5: CONNECT отклонён (код {head[1]})")
+            atyp = head[3]
+            if atyp == 1:
+                _recv_exact(sock, 6)
+            elif atyp == 4:
+                _recv_exact(sock, 18)
+            else:
+                _recv_exact(sock, _recv_exact(sock, 1)[0] + 2)
+
+        def _probe(hop: dict[str, Any]) -> dict[str, Any]:
+            """Chain through the live tunnel: local SOCKS5 -> hop -> http trace.
+
+            Direct dialling to foreign proxies is blocked on this ISP, and curl
+            cannot nest SOCKS-in-SOCKS, so the handshake is done by hand.
+            """
+            endpoint = str(hop.get("endpoint") or "").strip()
+            scheme = str(hop.get("scheme") or "http").lower()
+            out = dict(hop)
+            out.update({"tcp": False, "ok": False, "latency_ms": None,
+                        "http_code": "", "error": "", "checking": False})
+            host, _, port_s = endpoint.rpartition(":")
+            try:
+                port = int(port_s)
+            except ValueError:
+                host, port = endpoint, 0
+            if not host or port <= 0:
+                out["error"] = "некорректный адрес"
+                return out
+
+            started = time.monotonic()
+            sock = None
+            try:
+                sock = socket.create_connection(("127.0.0.1", core.PROXY_PORT), timeout=4.0)
+                sock.settimeout(9.0)
+                _socks5_open(sock, host, port)
+                out["tcp"] = True
+                if scheme.startswith("socks"):
+                    _socks5_open(sock, "www.cloudflare.com", 80)
+                else:
+                    sock.sendall(b"CONNECT www.cloudflare.com:80 HTTP/1.1\r\n"
+                                 b"Host: www.cloudflare.com:80\r\n\r\n")
+                    head = b""
+                    while b"\r\n\r\n" not in head:
+                        chunk = sock.recv(512)
+                        if not chunk:
+                            raise OSError("хоп закрыл соединение на CONNECT")
+                        head += chunk
+                        if len(head) > 2048:
+                            raise OSError("слишком длинный ответ на CONNECT")
+                    status = head.split(b"\r\n", 1)[0].decode("latin-1", "ignore")
+                    if " 200" not in status:
+                        raise OSError(f"CONNECT: {status.strip() or 'нет ответа'}")
+                sock.sendall(b"GET /cdn-cgi/trace HTTP/1.1\r\n"
+                             b"Host: www.cloudflare.com\r\nConnection: close\r\n\r\n")
+                data = b""
+                while len(data) < 16384:
+                    chunk = sock.recv(4096)
+                    if not chunk:
+                        break
+                    data += chunk
+                text = data.decode("utf-8", "ignore")
+                if not text.startswith("HTTP/1.") and "\r\n" not in text:
+                    raise OSError("пустой ответ от хопа")
+                if " 200" not in text.split("\r\n", 1)[0]:
+                    raise OSError("хоп вернул " + (text.split("\r\n", 1)[0] or "неизвестный ответ"))
+                if "loc=" not in text:
+                    raise OSError("ответ без loc= (вероятно заглушка провайдера)")
+                out["ok"] = True
+                out["http_code"] = "200"
+                out["latency_ms"] = int((time.monotonic() - started) * 1000)
+                m = re.search(r"(?:^|\n)loc=([A-Za-z0-9]+)", text)
+                if m:
+                    out["loc"] = m.group(1).upper()
+            except Exception as exc:  # noqa: BLE001 - probe must never raise
+                out["error"] = f"через хоп: {exc}"
+            finally:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
+            return out
+
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                results = list(pool.map(_probe, hops))
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc), "hops": hops, "alive": 0, "total": len(hops)}
+
+        # A hop that currently carries the tunnel cannot be probed *through*
+        # the tunnel (it would be chained onto itself and always time out).
+        via = str((self.exit_info or {}).get("via") or "")
+        via_host = via.split("://", 1)[1] if "://" in via else ""
+        if via_host:
+            for item in results:
+                if str(item.get("endpoint") or "") == via_host:
+                    item["ok"] = True
+                    item["latency_ms"] = None
+                    item["note"] = "используется сейчас"
+                    item["error"] = ""
+
+        alive = sum(1 for item in results if item.get("ok"))
+        payload = {
+            "ok": True,
+            "checked_at": time.strftime("%H:%M:%S"),
+            "total": len(results),
+            "alive": alive,
+            "hops": results,
+        }
+        self._append_event({
+            "ts": payload["checked_at"],
+            "tag": "[hops]",
+            "text": f"Проверка доступности: {alive}/{len(results)} хопов отвечают",
+            "tone": "ok" if alive else "err",
+        })
+        self._broadcast("hops_check", payload)
+        return payload
+
+    def action_hops_refresh_all(self) -> bool:
+        """Re-fetch the hop list from all sources and probe every hop afterwards."""
+        def _task() -> None:
+            hops_file = _current_paths()["HOPS_FILE"]
+            before = 0
+            try:
+                before = sum(
+                    1 for raw in hops_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    if re.sub(r"#.*$", "", raw).strip()
+                )
+            except OSError:
+                pass
+            self._append_event({"ts": time.strftime("%H:%M:%S"), "tag": "[hops]",
+                                "text": "Полное обновление WARP-хопов...", "tone": "info"})
+            rot = self._ensure_rotator()
+            refreshed = False
+            try:
+                refreshed = bool(rot.refresh_hops())
+            except Exception as exc:  # noqa: BLE001
+                self._append_event({"ts": time.strftime("%H:%M:%S"), "tag": "[hops]",
+                                    "text": f"Не удалось обновить хопы: {exc}", "tone": "err"})
+            hops_now = self.get_hops()
+            self._broadcast("hops", hops_now)
+            after = int(hops_now.get("count") or 0)
+            self._append_event({
+                "ts": time.strftime("%H:%M:%S"),
+                "tag": "[hops]",
+                "text": (f"Список хопов обновлён: {after} записей"
+                         + (f" (было {before})" if before != after else "")),
+                "tone": "ok" if refreshed else "warn",
+            })
+            self.action_hops_check()
+
+        return self._run_async(_task)
+
     def get_log_stream(self, stream: str, lines: int = 200) -> dict[str, Any]:
         clamped = max(1, min(1000, int(lines)))
         streams = _log_streams()
@@ -1883,9 +2234,6 @@ class ShluzController:
                 human_label = sanitize_node_name(str(target_entry.get("name") or node_tag))
                 with self._lock:
                     self.active_tag = node_tag
-                    self.settings["last_node_tag"] = node_tag
-                    self.settings["last_mode"] = "vless"
-                    _save_settings(dict(self.settings))
 
                 in_active = (
                     was_vless
@@ -1909,7 +2257,7 @@ class ShluzController:
                             core.drop_connections()
                             info = core.get_exit_info(require_warp=False, via=node_tag, timeout=8)
                 with self._lock:
-                    self.latency_ms = max(1, int((time.monotonic() - t0) * 1000)) if info else None
+                    self.latency_ms = (core.measure_rtt_ms(use_tun=rot.use_tun) or max(1, int((time.monotonic() - t0) * 1000))) if info else None
             elif (
                 prev_status in ("idle", "error")
                 or rot.active_mode != prev_rot_mode
@@ -1918,13 +2266,39 @@ class ShluzController:
                 t0 = time.monotonic()
                 info = rot.startup()
                 with self._lock:
-                    self.latency_ms = max(1, int((time.monotonic() - t0) * 1000)) if info else None
+                    self.latency_ms = (core.measure_rtt_ms(use_tun=rot.use_tun) or max(1, int((time.monotonic() - t0) * 1000))) if info else None
             else:
                 old_block = rot.current_exit.block if rot.current_exit else ""
                 t0 = time.monotonic()
                 info = rot.rotate_until_quota(old_block=old_block)
                 with self._lock:
-                    self.latency_ms = max(1, int((time.monotonic() - t0) * 1000)) if info else None
+                    self.latency_ms = (core.measure_rtt_ms(use_tun=rot.use_tun) or max(1, int((time.monotonic() - t0) * 1000))) if info else None
+
+            if node_tag and info is None:
+                self._append_event({
+                    "ts": time.strftime("%H:%M:%S"),
+                    "tag": "[node]",
+                    "text": f"Узел {node_tag} не ответил — подбираю другой выход",
+                    "tone": "warn",
+                })
+                human_label = ""
+                t1 = time.monotonic()
+                info = rot.rotate_until_quota()
+                with self._lock:
+                    self.latency_ms = (core.measure_rtt_ms(use_tun=rot.use_tun)
+                                       or max(1, int((time.monotonic() - t1) * 1000))) if info else None
+
+            if info and core.dead_exit_until(info.block):
+                self._append_event({
+                    "ts": time.strftime("%H:%M:%S"),
+                    "tag": "[quota]",
+                    "text": f"Выход {info.ip} недавно исчерпал бесплатный лимит — подбираю другой",
+                    "tone": "warn",
+                })
+                human_label = ""
+                info = rot.rotate_until_quota(old_block=info.block)
+                with self._lock:
+                    self.latency_ms = core.measure_rtt_ms(use_tun=rot.use_tun) if info else None
 
             with self._lock:
                 self.active_mode = rot.active_mode
@@ -2001,10 +2375,10 @@ class ShluzController:
 
             rot = self._ensure_rotator()
             t0 = time.monotonic()
-            q_state, q_detail = core.test_quota(rot.cli_bin, use_tun=rot.use_tun)
+            q_state, q_detail = core.test_quota(rot.cli_bin, use_tun=rot.use_tun, timeout_sec=45.0)
             rot.last_quota = (q_state, q_detail)
             with self._lock:
-                self.latency_ms = max(1, int((time.monotonic() - t0) * 1000))
+                self.latency_ms = core.measure_rtt_ms(use_tun=rot.use_tun) or max(1, int((time.monotonic() - t0) * 1000))
                 self.quota = {
                     "status": q_state,
                     "detail": q_detail,
@@ -2108,6 +2482,7 @@ class ShluzController:
                 rot.refresh_hops()
             else:
                 subscriptions.refresh_all_subscriptions(excluded_countries=[])
+                self._invalidate_entries_cache()
                 rot.vless_entries = self._load_combined_entries()
                 if "sing-box" in rot.pm.procs and rot.active_mode == "vless":
                     rot.vless_entries = rot._sweep_live_vless(rot.vless_entries)
@@ -2420,6 +2795,11 @@ class ShluzRequestHandler(BaseHTTPRequestHandler):
                     sub_id, check_health=bool(raw_ch) if raw_ch is not None else False
                 )
                 self._send_json(payload, status=status)
+            elif path == "/api/hops/check":
+                self._send_json(ctrl.action_hops_check())
+            elif path == "/api/hops/refresh-all":
+                started = ctrl.action_hops_refresh_all()
+                self._send_json({"ok": started, "busy": not started})
             elif path == "/api/nodes/check":
                 sub_id = body.get("sub_id")
                 if sub_id is not None and not isinstance(sub_id, str):
@@ -2526,9 +2906,15 @@ class ShluzRequestHandler(BaseHTTPRequestHandler):
             if isinstance(val, bool) or not isinstance(val, int) or not (1 <= val <= 50):
                 return 400, {"ok": False, "error": "max_tries должен быть целым числом от 1 до 50"}
 
-        for key in ("auto_launch_app", "minimize_to_tray", "notifications", "auto_connect", "auto_reset_quota"):
+        for key in ("auto_launch_app", "minimize_to_tray", "notifications", "auto_connect", "auto_reset_quota", "auto_refresh_hops"):
             if key in body and not isinstance(body[key], bool):
                 return 400, {"ok": False, "error": f"{key} должен быть логическим значением"}
+
+        for key, lo, hi in (("max_nodes", 100, 20000), ("hop_refresh_minutes", 10, 1440), ("quota_recheck_minutes", 0, 1440)):
+            if key in body:
+                val = body[key]
+                if isinstance(val, bool) or not isinstance(val, int) or not (lo <= val <= hi):
+                    return 400, {"ok": False, "error": f"{key} должен быть целым числом от {lo} до {hi}"}
 
         if "autostart" in body and not isinstance(body["autostart"], bool):
             return 400, {"ok": False, "error": "autostart должен быть логическим значением"}
@@ -2548,9 +2934,14 @@ class ShluzRequestHandler(BaseHTTPRequestHandler):
         with ctrl._lock:
             if "max_tries" in body:
                 ctrl.settings["max_tries"] = body["max_tries"]
-            for key in ("auto_launch_app", "minimize_to_tray", "notifications", "auto_connect", "auto_reset_quota"):
+            for key in ("auto_launch_app", "minimize_to_tray", "notifications", "auto_connect", "auto_reset_quota", "auto_refresh_hops"):
                 if key in body:
                     ctrl.settings[key] = body[key]
+            for key in ("max_nodes", "hop_refresh_minutes", "quota_recheck_minutes"):
+                if key in body:
+                    ctrl.settings[key] = body[key]
+            if "max_nodes" in body:
+                ctrl._invalidate_entries_cache()
             if autostart_val is not None:
                 ctrl.settings["autostart"] = autostart_val
             if "last_mode" in body:
@@ -2567,7 +2958,7 @@ class ShluzRequestHandler(BaseHTTPRequestHandler):
             settings_snap = dict(ctrl.settings)
 
         ctrl._broadcast("state", ctrl.get_state())
-        if excluded_changed:
+        if excluded_changed or "max_nodes" in body:
             ctrl._broadcast("nodes", ctrl.get_nodes())
         return 200, {"ok": True, "settings": settings_snap}
 

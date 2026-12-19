@@ -16,6 +16,7 @@ import re
 import socket
 import ssl
 import struct
+import subprocess
 import sys
 import time
 from typing import Iterable
@@ -26,6 +27,18 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import paths  # noqa: E402
+
+# When the machine itself has no direct internet (everything goes through a
+# local proxy), the public feeds and the candidate probes must be routed
+# through that proxy too. SHLUZ_PREPROXY is set by the app when it starts us.
+PREPROXY = os.environ.get("SHLUZ_PREPROXY", "").strip()
+
+if PREPROXY:
+    _proxy_handler = urllib.request.ProxyHandler({
+        "http": PREPROXY,
+        "https": PREPROXY,
+    })
+    urllib.request.install_opener(urllib.request.build_opener(_proxy_handler))
 
 PRIMARY_FEEDS: tuple[tuple[str, str], ...] = (
     ("http", "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=3000&country=all&ssl=yes"),
@@ -179,6 +192,92 @@ def open_tunnel(scheme: str, px_host: str, px_port: int, dst_host: str, dst_port
     raise OSError(f"unsupported scheme: {scheme}")
 
 
+def _recv_exact_sock(sock: socket.socket, size: int) -> bytes:
+    buf = b""
+    while len(buf) < size:
+        chunk = sock.recv(size - len(buf))
+        if not chunk:
+            raise OSError("closed")
+        buf += chunk
+    return buf
+
+
+def _socks5_connect(sock: socket.socket, host: str, port: int) -> None:
+    sock.sendall(b"\x05\x01\x00")
+    if _recv_exact_sock(sock, 2)[1] != 0:
+        raise OSError("socks5 auth rejected")
+    name = host.encode("idna")
+    sock.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name + int(port).to_bytes(2, "big"))
+    head = _recv_exact_sock(sock, 4)
+    if head[1] != 0:
+        raise OSError("socks5 connect rejected")
+    atyp = head[3]
+    if atyp == 1:
+        _recv_exact_sock(sock, 6)
+    elif atyp == 4:
+        _recv_exact_sock(sock, 18)
+    else:
+        _recv_exact_sock(sock, _recv_exact_sock(sock, 1)[0] + 2)
+
+
+def probe_proxy_chained(
+    item: tuple[str, str, int],
+    timeout: float,
+    excluded_set: set[str],
+) -> tuple[float, str, str, str, str] | None:
+    """Verify a hop by nesting it behind the local tunnel (SOCKS5 -> hop -> trace)."""
+    scheme, host, port = item
+    start = time.monotonic()
+    sock = None
+    try:
+        sock = socket.create_connection(("127.0.0.1", int(os.environ.get("SHLUZ_PROXY_PORT", "10808"))),
+                                       timeout=4.0)
+        sock.settimeout(max(4.0, timeout))
+        _socks5_connect(sock, host, port)
+        if scheme == "socks5":
+            _socks5_connect(sock, "www.cloudflare.com", 80)
+        else:
+            sock.sendall(b"CONNECT www.cloudflare.com:80 HTTP/1.1\r\nHost: www.cloudflare.com:80\r\n\r\n")
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = sock.recv(512)
+                if not chunk:
+                    return None
+                head += chunk
+                if len(head) > 2048:
+                    return None
+            if b" 200" not in head.split(b"\r\n", 1)[0]:
+                return None
+        sock.sendall(b"GET /cdn-cgi/trace HTTP/1.1\r\nHost: www.cloudflare.com\r\nConnection: close\r\n\r\n")
+        raw = b""
+        while len(raw) < 16384:
+            chunk = sock.recv(4096)
+            if not chunk:
+                break
+            raw += chunk
+        text = raw.decode("utf-8", "ignore")
+        if not text.startswith("HTTP/1.") or " 200" not in text.split("\r\n", 1)[0]:
+            return None
+        loc_m = re.search(r"(?:^|\n)loc=([A-Za-z0-9]+)", text)
+        if not loc_m:
+            return None
+        loc = loc_m.group(1).strip().upper()
+        if not loc or loc in excluded_set:
+            return None
+        colo_m = re.search(r"(?:^|\n)colo=([A-Za-z0-9]+)", text)
+        colo = colo_m.group(1).strip().upper() if colo_m else loc
+        latency_ms = (time.monotonic() - start) * 1000.0
+        return (latency_ms, colo, loc, host, f"{scheme}://{host}:{port}")
+    except Exception:
+        return None
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
 def probe_proxy(
     item: tuple[str, str, int],
     timeout: float,
@@ -190,6 +289,9 @@ def probe_proxy(
         if excluded_locs is not None
         else EXCLUDED_LOCS
     )
+    if PREPROXY:
+        return probe_proxy_chained(item, timeout, excluded_set)
+
     start = time.monotonic()
     tun_b = None
     try:
@@ -285,6 +387,44 @@ def write_hops(out_path: Path, selected: list[tuple[float, str, str, str, str]],
     paths.atomic_write_text(out_path, content)
 
 
+def _run_probes(
+    to_test: list[tuple[str, str, int]],
+    workers: int,
+    timeout: float,
+    max_seconds: float,
+    early_stop: int,
+    excluded_locs: set[str],
+) -> tuple[list[tuple[float, str, str, str, str]], int]:
+    verified: list[tuple[float, str, str, str, str]] = []
+    tested = 0
+    if not to_test:
+        return verified, tested
+    deadline = time.monotonic() + max_seconds
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        pending = {pool.submit(probe_proxy, item, timeout, excluded_locs) for item in to_test}
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or len(verified) >= early_stop:
+                break
+            done, pending = wait(pending, timeout=min(0.5, remaining), return_when=FIRST_COMPLETED)
+            for fut in done:
+                tested += 1
+                try:
+                    res = fut.result()
+                except Exception:
+                    res = None
+                if res is not None:
+                    verified.append(res)
+                    if len(verified) >= early_stop:
+                        break
+        for fut in pending:
+            fut.cancel()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    return verified, tested
+
+
 def main() -> int:
     default_out = paths.build_paths()["HOPS_FILE"]
     parser = argparse.ArgumentParser(description="Refresh foreign WARP hops")
@@ -301,40 +441,46 @@ def main() -> int:
 
     excluded_locs = {c.strip().upper() for c in args.exclude.split(",") if c.strip()} | {"T1"}
 
+    global PREPROXY
+    orig_workers, orig_sample, orig_timeout, orig_max_seconds = (
+        args.workers, args.sample, args.timeout, args.max_seconds
+    )
+    if PREPROXY:
+        # Everything is multiplexed through one local proxy: fewer parallel
+        # probes and a longer per-probe budget, or the tunnel just chokes.
+        args.workers = min(args.workers, 16)
+        args.sample = min(args.sample, 240)
+        args.timeout = max(args.timeout, 8.0)
+        args.max_seconds = max(args.max_seconds, 45.0)
+
     candidates = collect_candidates()
-    total_fetched = len(candidates)
-    to_test = candidates[: args.sample]
+    if not candidates and PREPROXY:
+        # Tunnel proxy is down/unusable; fall back to direct network.
+        PREPROXY = ""
+        urllib.request.install_opener(urllib.request.build_opener())
+        args.workers, args.sample, args.timeout, args.max_seconds = (
+            orig_workers, orig_sample, orig_timeout, orig_max_seconds
+        )
+        candidates = collect_candidates()
 
-    verified: list[tuple[float, str, str, str, str]] = []
-    tested = 0
-    deadline = time.monotonic() + args.max_seconds
     early_stop = max(args.target * 2, args.min_keep)
-
-    if to_test:
-        pool = ThreadPoolExecutor(max_workers=args.workers)
-        try:
-            pending = {pool.submit(probe_proxy, item, args.timeout, excluded_locs) for item in to_test}
-            while pending:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0 or len(verified) >= early_stop:
-                    break
-                done, pending = wait(pending, timeout=min(0.5, remaining), return_when=FIRST_COMPLETED)
-                for fut in done:
-                    tested += 1
-                    try:
-                        res = fut.result()
-                    except Exception:
-                        res = None
-                    if res is not None:
-                        verified.append(res)
-                        if len(verified) >= early_stop:
-                            break
-            for fut in pending:
-                fut.cancel()
-        finally:
-            pool.shutdown(wait=False, cancel_futures=True)
-
+    verified, tested = _run_probes(
+        candidates[: args.sample], args.workers, args.timeout, args.max_seconds, early_stop, excluded_locs
+    )
     selected, colo_count, locs = select_diverse(verified, args.target, args.max_per_colo)
+
+    if len(selected) < args.min_keep and PREPROXY:
+        # Chained probing through the tunnel yielded too few hops; retry directly.
+        PREPROXY = ""
+        urllib.request.install_opener(urllib.request.build_opener())
+        if not candidates:
+            candidates = collect_candidates()
+        verified, tested = _run_probes(
+            candidates[: orig_sample], orig_workers, orig_timeout, orig_max_seconds, early_stop, excluded_locs
+        )
+        selected, colo_count, locs = select_diverse(verified, args.target, args.max_per_colo)
+
+    total_fetched = len(candidates)
     if len(selected) < args.min_keep:
         print(
             f"Fetched {total_fetched} candidates, tested {tested}, found only {len(selected)} hops (< {args.min_keep}); kept existing hops.txt"
