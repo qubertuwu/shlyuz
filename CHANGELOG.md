@@ -2,6 +2,34 @@
 
 All notable changes to **Shluz** are documented in this file.
 
+## [2.2.0] — 2026-12-19
+
+### Added
+- **WARP hop diagnostics & maintenance**:
+  - End-to-end hop availability check through the local proxy (`POST /api/hops/check`) and full hop refresh with SSE progress (`POST /api/hops/refresh-all`); UI buttons «Проверить доступность» and «Полное обновление WARP».
+  - Background watchers: scheduled hop refresh (`auto_refresh_hops`, `hop_refresh_minutes`, default every 180 min; data older than 6 h triggers refresh) and tunnel health probe every 45 s with automatic rotation after 3 failures (minimum 600 s between rotations).
+  - Periodic proactive quota recheck (`quota_recheck_minutes`) with dead-exit marking and rotation.
+- **Burned-exit memory**: exits that spent their free allowance or were abuse-blocked are persisted to `dead-exits.json` for 6 h and skipped by rotation; latency after rotation is measured via `measure_rtt_ms()`.
+- **Large subscriptions**: `max_nodes` setting (default 2500, range 100–20000), 15-second combined entries cache, and paginated node table (+200 rows per click) in the UI.
+
+### Changed
+- `test_quota` now tries three probe targets with an 8 s default timeout, re-discovers the OpenCode CLI, and reports `unknown` on probe timeout/nonzero exit instead of treating the tunnel as broken; rotators accept `unknown` as success and auto mode falls back to WARP rescue after VLESS failure.
+- Hop discovery only chains through the local proxy when the tunnel is alive; otherwise proxy environment variables are stripped. With a pre-proxy, discovery falls back to direct probing if too few hops pass.
+- UI hop-check errors are always shown in the result panel.
+
+### Fixed
+- `POST /api/settings` now validates and applies `max_nodes`, `auto_refresh_hops`, `hop_refresh_minutes`, and `quota_recheck_minutes`, invalidating the node cache when `max_nodes` changes.
+
+## [2.1.2] — 2026-12-14
+
+### Added & Changed
+- Fast live-only VLESS rotation, quick Auto fallback, and click the Power Orb to cancel an in-flight operation.
+
+## [2.1.1] — 2026-12-14
+
+### Fixed
+- Fixed WARP relay port conflict on rotation, local DB discovery, and proxy-mode `auto_detect_interface`.
+
 ## [2.1.0] — 2026-12-13
 
 ### Added

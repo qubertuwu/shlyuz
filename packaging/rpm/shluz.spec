@@ -1,5 +1,5 @@
 Name:           shluz
-Version:        2.1.0
+Version:        2.2.0
 Release:        1%{?dist}
 Summary:        Shluz — Native OpenCode VPN & subscription desktop client (64/32-bit)
 BuildArch:      noarch

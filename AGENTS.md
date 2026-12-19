@@ -5,7 +5,7 @@ GUI-приложение для WARP/VLESS на Linux: Python + GTK3 (`app/`), �
 ## Команды
 
 ```bash
-# гейт перед любым коммитом (57 тестов, ~16 с)
+# гейт перед любым коммитом (50 тестов, ~12 с)
 cd tests && python3 -m unittest test_health_check test_profile_store \
   test_rotator_fixes test_server_api test_subscriptions
 

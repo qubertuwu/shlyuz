@@ -4,7 +4,7 @@
 
 <br/>
 
-[![Release](https://img.shields.io/badge/Release-v2.1.0-F4F4F6?style=for-the-badge&labelColor=0A0A0C)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Release-v2.2.0-F4F4F6?style=for-the-badge&labelColor=0A0A0C)](CHANGELOG.md)
 [![Linux](https://img.shields.io/badge/Linux-64%2F32--bit%20All%20Distros-131317?style=for-the-badge&logo=linux&logoColor=F4F4F6&labelColor=0A0A0C)](#installation)
 [![Windows](https://img.shields.io/badge/Windows-x64%20%26%20x86%2032--bit-131317?style=for-the-badge&logo=windows&logoColor=F4F4F6&labelColor=0A0A0C)](#windows-10--11-64-bit--32-bit)
 [![License](https://img.shields.io/badge/License-MIT-131317?style=for-the-badge&labelColor=0A0A0C)](LICENSE)
@@ -28,6 +28,8 @@
   - Import subscriptions via remote URL or raw text (`Base64`, URI lists `vless://` / `trojan://` / `ss://` / `hy2://`, `YAML`, `JSON`) through the UI or `POST /api/subscriptions`.
   - Enable/disable, refresh individual or all subscriptions, view traffic quotas, and delete with atomic persistence across restarts.
   - Concurrent **node health checks** (`POST /api/nodes/check`) measuring latency (`ms`) and live status (`Живой`, `Таймаут`, `Офлайн`).
+  - **WARP hop diagnostics & full refresh**: end-to-end chain probe (`POST /api/hops/check`) and hop list refresh with progress (`POST /api/hops/refresh-all`), scheduled auto-refresh, burned-exit memory (6 h), and automatic rotation on tunnel failure.
+  - **Large subscriptions**: configurable node limit (`max_nodes`, default 2500), 15-second combined list cache, and paginated node table rendering.
 - **Daily-Use Productivity**:
   - **Favorites** (`/api/nodes/<tag>/favorite`) pinned to the top of Quick Switch on the Overview tab.
   - **Connect Fastest Node** (`/api/nodes/connect-fastest`) — one-click lowest-latency routing respecting excluded ISO countries.
@@ -107,37 +109,37 @@ All Linux packages are architecture-independent (`all` / `any` / `noarch`) and r
 ### Arch Linux / CachyOS / Manjaro (64-bit & 32-bit)
 
 ```bash
-sudo pacman -U shluz-2.1.0-1-any.pkg.tar.zst
+sudo pacman -U shluz-2.2.0-1-any.pkg.tar.zst
 shluz
 ```
 
 ### Debian / Ubuntu / Linux Mint / Pop!_OS (`amd64`, `i386`, `arm64`, `armhf`)
 
 ```bash
-sudo apt install ./shluz_2.1.0_all.deb
+sudo apt install ./shluz_2.2.0_all.deb
 shluz
 ```
 
 ### Fedora / RHEL / openSUSE / AlmaLinux (`noarch`)
 
 ```bash
-sudo dnf install ./shluz-2.1.0-1.noarch.rpm
+sudo dnf install ./shluz-2.2.0-1.noarch.rpm
 shluz
 ```
 
 ### Any Linux Distribution (`.tar.gz` — 64-bit & 32-bit)
 
 ```bash
-tar -xzf shluz-2.1.0-linux-universal.tar.gz
-cd shluz-2.1.0
+tar -xzf shluz-2.2.0-linux-universal.tar.gz
+cd shluz-2.2.0
 ./install.sh
 shluz
 ```
 
 ### Windows 10 / 11 (64-bit & 32-bit)
 
-- **64-bit (`x64`)**: download `Shluz-windows-x64.exe` (standalone) or `shluz-2.1.0-windows-x64-portable.zip` (extract and run `Shluz.exe`).
-- **32-bit (`x86`)**: download `Shluz-windows-x86.exe` (standalone 32-bit) or `shluz-2.1.0-windows-x86-portable.zip` (extract and run `Shluz.exe`).
+- **64-bit (`x64`)**: download `Shluz-windows-x64.exe` (standalone) or `shluz-2.2.0-windows-x64-portable.zip` (extract and run `Shluz.exe`).
+- **32-bit (`x86`)**: download `Shluz-windows-x86.exe` (standalone 32-bit) or `shluz-2.2.0-windows-x86-portable.zip` (extract and run `Shluz.exe`).
 
 ---
 
@@ -168,7 +170,7 @@ python3 app/window.py --demo
 python3 -m unittest discover -s tests -p "test_*.py" -v
 
 # 5. Build Linux & Windows packages (64-bit & 32-bit)
-./packaging/build-all.sh 2.1.0
+./packaging/build-all.sh 2.2.0
 ```
 
 ---

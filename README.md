@@ -4,7 +4,7 @@
 
 <br/>
 
-[![Release](https://img.shields.io/badge/Release-v2.1.0-F4F4F6?style=for-the-badge&labelColor=0A0A0C)](CHANGELOG.md)
+[![Release](https://img.shields.io/badge/Release-v2.2.0-F4F4F6?style=for-the-badge&labelColor=0A0A0C)](CHANGELOG.md)
 [![Linux](https://img.shields.io/badge/Linux-64%2F32--bit%20All%20Distros-131317?style=for-the-badge&logo=linux&logoColor=F4F4F6&labelColor=0A0A0C)](#установка)
 [![Windows](https://img.shields.io/badge/Windows-x64%20%26%20x86%2032--bit-131317?style=for-the-badge&logo=windows&logoColor=F4F4F6&labelColor=0A0A0C)](#windows-10--11-64-bit-и-32-bit)
 [![License](https://img.shields.io/badge/License-MIT-131317?style=for-the-badge&labelColor=0A0A0C)](LICENSE)
@@ -28,6 +28,8 @@
   - Добавление подписок по URL или ручной вставкой (`Base64`, URI-списки `vless://` / `trojan://` / `ss://` / `hy2://`, `YAML`, `JSON`) через интерфейс или `POST /api/subscriptions`.
   - Включение/отключение, обновление одной или всех подписок, отображение квоты трафика и удаление с сохранением между перезапусками.
   - Параллельная **проверка работоспособности узлов** (`POST /api/nodes/check`) с измерением задержки (`ms`) и статусами (`Живой`, `Таймаут`, `Офлайн`).
+  - **Диагностика и полное обновление WARP-хопов**: сквозная проверка текущей цепочки (`POST /api/hops/check`) и обновление списка хопов с прогрессом (`POST /api/hops/refresh-all`), автообновление по расписанию и защита от «сожжённых» выходных узлов (память 6 часов), автопереключение при сбое туннеля.
+  - **Большие подписки**: лимит отображаемых узлов (`max_nodes`, по умолчанию 2500), кэш объединённого списка на 15 секунд и постраничный вывод таблицы узлов.
 - **Повседневные функции**:
   - **Избранные узлы** (`/api/nodes/<tag>/favorite`) с закреплением в быстром переключении на главной вкладке.
   - **Быстрейший узел** (`/api/nodes/connect-fastest`) — подключение к минимальному пингу в один клик с учётом исключённых стран.
@@ -107,37 +109,37 @@
 ### Arch Linux / CachyOS / Manjaro (64-bit и 32-bit)
 
 ```bash
-sudo pacman -U shluz-2.1.0-1-any.pkg.tar.zst
+sudo pacman -U shluz-2.2.0-1-any.pkg.tar.zst
 shluz
 ```
 
 ### Debian / Ubuntu / Linux Mint / Pop!_OS (`amd64`, `i386`, `arm64`, `armhf`)
 
 ```bash
-sudo apt install ./shluz_2.1.0_all.deb
+sudo apt install ./shluz_2.2.0_all.deb
 shluz
 ```
 
 ### Fedora / RHEL / openSUSE / AlmaLinux (`noarch`)
 
 ```bash
-sudo dnf install ./shluz-2.1.0-1.noarch.rpm
+sudo dnf install ./shluz-2.2.0-1.noarch.rpm
 shluz
 ```
 
 ### Любой Linux-дистрибутив (`.tar.gz` — 64-bit и 32-bit)
 
 ```bash
-tar -xzf shluz-2.1.0-linux-universal.tar.gz
-cd shluz-2.1.0
+tar -xzf shluz-2.2.0-linux-universal.tar.gz
+cd shluz-2.2.0
 ./install.sh
 shluz
 ```
 
 ### Windows 10 / 11 (64-bit и 32-bit)
 
-- **64-bit (`x64`)**: скачайте `Shluz-windows-x64.exe` (автономная сборка) или `shluz-2.1.0-windows-x64-portable.zip` (распакуйте и запустите `Shluz.exe`).
-- **32-bit (`x86`)**: скачайте `Shluz-windows-x86.exe` (автономная 32-битная сборка) или `shluz-2.1.0-windows-x86-portable.zip` (распакуйте и запустите `Shluz.exe`).
+- **64-bit (`x64`)**: скачайте `Shluz-windows-x64.exe` (автономная сборка) или `shluz-2.2.0-windows-x64-portable.zip` (распакуйте и запустите `Shluz.exe`).
+- **32-bit (`x86`)**: скачайте `Shluz-windows-x86.exe` (автономная 32-битная сборка) или `shluz-2.2.0-windows-x86-portable.zip` (распакуйте и запустите `Shluz.exe`).
 
 ---
 
@@ -168,7 +170,7 @@ python3 app/window.py --demo
 python3 -m unittest discover -s tests -p "test_*.py" -v
 
 # 5. Сборка пакетов для Linux и Windows (64-bit и 32-bit)
-./packaging/build-all.sh 2.1.0
+./packaging/build-all.sh 2.2.0
 ```
 
 ---

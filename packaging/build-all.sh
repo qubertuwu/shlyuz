@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.1.0}"
+VERSION="${1:-2.2.0}"
 OUT="$ROOT/dist-packages"
 rm -rf "$OUT"
 mkdir -p "$OUT"

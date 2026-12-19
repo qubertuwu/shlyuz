@@ -1,6 +1,6 @@
 # Maintainer: qubertuwu <qubertuwu@users.noreply.github.com>
 pkgname=shluz
-pkgver=2.1.0
+pkgver=2.2.0
 pkgrel=1
 pkgdesc="Shluz — Native desktop VPN & subscription controller for OpenCode (64/32-bit)"
 arch=('any')

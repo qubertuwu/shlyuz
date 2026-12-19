@@ -37,13 +37,13 @@ jobs:
       - name: Build universal Linux tarball, .deb (all), and portable Windows launchers (x64 & x86 32-bit)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-2.1.0}"
+          VERSION="${VERSION:-2.2.0}"
           chmod +x packaging/deb/build-deb.sh packaging/build-all.sh
           bash packaging/build-all.sh "$VERSION"
       - name: Build Fedora/RHEL/openSUSE .rpm (noarch 64/32-bit)
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-2.1.0}"
+          VERSION="${VERSION:-2.2.0}"
           mkdir -p ~/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           cp -a app warp scripts shluz.sh stop-warp.sh ~/rpmbuild/SOURCES/
           sed "s/^Version:.*/Version:        ${VERSION}/" packaging/rpm/shluz.spec > ~/rpmbuild/SPECS/shluz.spec

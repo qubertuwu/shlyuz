@@ -21,7 +21,7 @@ python3 -m unittest discover -s tests -p "test_*.py" -v
 ## Packaging / Сборка пакетов (64-bit & 32-bit)
 
 ```bash
-./packaging/build-all.sh 2.1.0
+./packaging/build-all.sh 2.2.0
 ```
 
 ## Pull Request Checklist / Требования к PR
