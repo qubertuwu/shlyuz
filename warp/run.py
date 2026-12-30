@@ -1597,108 +1597,138 @@ class Rotator:
         if auto_has_vless:
             tries = min(tries, 3)
 
-        for attempt in range(1, tries + 1):
-            if self.is_cancelled():
-                return None
-            if same_count >= 3 or quota_fails >= 4:
-                if self.register_warp_account():
-                    same_count = 0
-                    quota_fails = 0
+        round_no = 0
+        while not self.is_cancelled():
+            round_no += 1
+            for attempt in range(1, tries + 1):
+                if self.is_cancelled():
+                    return None
+                if same_count >= 3 or quota_fails >= 4:
+                    if self.register_warp_account():
+                        same_count = 0
+                        quota_fails = 0
 
-            if auto_has_vless and timeout_streak >= 2:
-                log("[auto] WARP hops timed out; switching quickly to proxy pool...", "yellow")
-                return None
+                if auto_has_vless and timeout_streak >= 2:
+                    log("[auto] WARP hops timed out; switching quickly to proxy pool...", "yellow")
+                    return None
 
-            if (
-                not auto_has_vless
-                and (timeout_streak >= 5 or (foreign_count > 0 and hops_tried >= foreign_count))
-                and (time.monotonic() - self.last_hop_refresh >= 600 or self.last_hop_refresh == 0)
-            ):
-                log("[rot] Foreign hops exhausted/timed out; fetching fresh hops...", "yellow")
-                if self.refresh_hops():
-                    timeout_streak = 0
-                    hops_tried = 0
-                    excluded_skips = 0
-                    foreign_count = sum(1 for h in self.relay_hops if h != "direct")
+                if (
+                    not auto_has_vless
+                    and (timeout_streak >= 5 or (foreign_count > 0 and hops_tried >= foreign_count))
+                    and (time.monotonic() - self.last_hop_refresh >= 600 or self.last_hop_refresh == 0)
+                ):
+                    log("[rot] Foreign hops exhausted/timed out; fetching fresh hops...", "yellow")
+                    if self.refresh_hops():
+                        timeout_streak = 0
+                        hops_tried = 0
+                        excluded_skips = 0
+                        foreign_count = sum(1 for h in self.relay_hops if h != "direct")
 
-            if self.is_cancelled():
-                return None
+                if self.is_cancelled():
+                    return None
 
-            if self.relay_hops:
-                self.relay_idx = (self.relay_idx + 1) % len(self.relay_hops)
-                hop = self.relay_hops[self.relay_idx]
-                if hop != "direct":
-                    hops_tried += 1
-                log(f"[warp {attempt}/{tries}] Trying WARP via {hop}...", "cyan")
+                if self.relay_hops:
+                    self.relay_idx = (self.relay_idx + 1) % len(self.relay_hops)
+                    hop = self.relay_hops[self.relay_idx]
+                    if hop != "direct":
+                        hops_tried += 1
+                    log(f"[warp {attempt}/{tries}] Trying WARP via {hop}...", "cyan")
+                    try:
+                        if not self.start_warp_relay(hop):
+                            timeout_streak += 1
+                            continue
+                    except RuntimeError as exc:
+                        log(f"[warp {attempt}/{tries}] Relay error: {exc}", "yellow")
+                        timeout_streak += 1
+                        continue
+                else:
+                    hop = "direct"
+
+                if self.is_cancelled():
+                    return None
+                self.pm.stop("usque")
+                time.sleep(0.25)
                 try:
-                    if not self.start_warp_relay(hop):
+                    if not self.start_usque():
                         timeout_streak += 1
                         continue
                 except RuntimeError as exc:
-                    log(f"[warp {attempt}/{tries}] Relay error: {exc}", "yellow")
+                    log(f"[warp {attempt}/{tries}] usque error: {exc}", "yellow")
                     timeout_streak += 1
                     continue
-            else:
-                hop = "direct"
 
-            if self.is_cancelled():
-                return None
-            self.pm.stop("usque")
-            time.sleep(0.25)
-            try:
-                if not self.start_usque():
+                info = self.wait_warp_tunnel(seconds=6.5 if auto_has_vless else 10.0, via=hop)
+                if self.is_cancelled():
+                    return None
+                if not info:
+                    log(f"[warp {attempt}/{tries}] Tunnel connect timed out, trying next hop...", "yellow")
                     timeout_streak += 1
                     continue
-            except RuntimeError as exc:
-                log(f"[warp {attempt}/{tries}] usque error: {exc}", "yellow")
-                timeout_streak += 1
-                continue
+                timeout_streak = 0
+                drop_connections()
 
-            info = self.wait_warp_tunnel(seconds=6.5 if auto_has_vless else 10.0, via=hop)
-            if self.is_cancelled():
-                return None
-            if not info:
-                log(f"[warp {attempt}/{tries}] Tunnel connect timed out, trying next hop...", "yellow")
-                timeout_streak += 1
-                continue
-            timeout_streak = 0
-            drop_connections()
+                if info.loc.upper() in self.excluded_countries and excluded_skips < max(1, foreign_count):
+                    excluded_skips += 1
+                    log(f"[warp {attempt}/{tries}] Landed on excluded loc={info.loc} ({info.format()}), trying next hop...", "yellow")
+                    continue
 
-            if info.loc.upper() in self.excluded_countries and excluded_skips < max(1, foreign_count):
-                excluded_skips += 1
-                log(f"[warp {attempt}/{tries}] Landed on excluded loc={info.loc} ({info.format()}), trying next hop...", "yellow")
-                continue
-
-            if info.block in tried:
-                log(f"[warp {attempt}/{tries}] Same /64 block ({info.block}), trying next hop...", "yellow")
-                same_count += 1
-                continue
-            burned_until = dead_exit_until(info.block)
-            if burned_until:
-                mins = max(1, int((burned_until - time.time()) // 60))
-                log(f"[warp {attempt}/{tries}] Exit {info.block} spent its free allowance recently, skipping probe (~{mins} min left)...", "yellow")
+                if info.block in tried:
+                    log(f"[warp {attempt}/{tries}] Same /64 block ({info.block}), trying next hop...", "yellow")
+                    same_count += 1
+                    continue
+                burned_until = dead_exit_until(info.block)
+                if burned_until:
+                    mins = max(1, int((burned_until - time.time()) // 60))
+                    log(f"[warp {attempt}/{tries}] Exit {info.block} spent its free allowance recently, skipping probe (~{mins} min left)...", "yellow")
+                    tried.add(info.block)
+                    quota_fails += 1
+                    continue
                 tried.add(info.block)
+                same_count = 0
+
+                if not do_quota:
+                    self.last_quota = ("unknown", "skipped")
+                    log(f"[warp] Switched to {info.format()}", "green")
+                    return info
+
+                log(f"[probe {attempt}/{tries}] Checking OpenCode quota on {info.format()}...", "cyan")
+                kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun, cancel_event=self.cancel_event)
+                if kind == "cancelled" or self.is_cancelled():
+                    return None
+                self.last_quota = (kind, detail)
+                log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
+                if kind in ("ok", "capacity", "unknown"):
+                    return info
+                if kind in ("quota", "abuse"):
+                    mark_dead_exit(info.block, kind)
                 quota_fails += 1
-                continue
-            tried.add(info.block)
-            same_count = 0
 
-            if not do_quota:
-                self.last_quota = ("unknown", "skipped")
-                log(f"[warp] Switched to {info.format()}", "green")
-                return info
-
-            log(f"[probe {attempt}/{tries}] Checking OpenCode quota on {info.format()}...", "cyan")
-            kind, detail = test_quota(self.cli_bin, use_tun=self.use_tun, cancel_event=self.cancel_event)
-            if kind == "cancelled" or self.is_cancelled():
+            if auto_has_vless or self.is_cancelled():
                 return None
-            self.last_quota = (kind, detail)
-            log(f"[probe] {info.format()} -> {kind} ({detail})", "green" if kind == "ok" else "yellow")
-            if kind in ("ok", "capacity", "unknown"):
-                return info
-            if kind in ("quota", "abuse"):
-                mark_dead_exit(info.block, kind)
-            quota_fails += 1
+
+            log(
+                f"[rot] No working WARP found after {tries} tries (round {round_no}); "
+                "performing full WARP refresh (re-register + refresh hops) and retrying...",
+                "yellow",
+            )
+            self.register_warp_account()
+            if self.is_cancelled():
+                return None
+            refreshed = self.refresh_hops()
+            if self.is_cancelled():
+                return None
+            if not refreshed:
+                for _ in range(4):
+                    if self.is_cancelled():
+                        return None
+                    time.sleep(0.5)
+            tried = {old_block} if old_block else set()
+            same_count = 0
+            quota_fails = 0
+            timeout_streak = 0
+            excluded_skips = 0
+            hops_tried = 0
+            foreign_count = sum(1 for h in self.relay_hops if h != "direct")
 
         return None
 
